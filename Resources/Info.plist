@@ -5,6 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key><string>ko</string>
 	<key>CFBundleDisplayName</key><string>맥편해덱</string>
 	<key>CFBundleExecutable</key><string>MacPyeonDeck</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundleIdentifier</key><string>kr.macpyeon.MacPyeonDeck</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>MacPyeonDeck</string>

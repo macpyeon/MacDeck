@@ -10,9 +10,10 @@ FLAGS=()
 [[ "${UNLIMITED:-0}" == 1 ]] && FLAGS=(-Xswiftc -DUNLIMITED)
 swift build -c "$CONFIG" "${FLAGS[@]}" --product MacPyeonDeck
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$(swift build -c "$CONFIG" --show-bin-path)/MacPyeonDeck" "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 [[ "$APP" != build/dev/* ]] || plutil -insert MacPyeonDeckDevBuild -bool YES "$APP/Contents/Info.plist"
 # Apple 개발용 인증서(Xcode에 로그인하면 생김)로 서명한다. 자체 서명이나 임시 서명은 다시 빌드할 때마다
 # 키체인 암호와 손쉬운 사용 권한을 다시 묻는다. 공개 배포에는 Developer ID를 따로 쓴다.
