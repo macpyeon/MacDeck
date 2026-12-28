@@ -1,0 +1,55 @@
+import AppKit
+import DeckCore
+
+/// 버튼판 원본을 ~/Library/Application Support/MacPyeonDeck/deck.json 에 저장한다.
+enum DeckStore {
+    private static var folder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("MacPyeonDeck", isDirectory: true)
+    }
+
+    static func load() -> Deck {
+        let file = folder.appendingPathComponent("deck.json")
+        if let data = try? Data(contentsOf: file) {
+            if let deck = try? JSONDecoder().decode(Deck.self, from: data), deck.format == Deck.currentFormat {
+                return deck
+            }
+            // 읽을 수 없는 파일은 덮어쓰지 않고 옆에 남겨 둔다.
+            let stamp = Int(Date().timeIntervalSince1970)
+            try? FileManager.default.moveItem(at: file, to: folder.appendingPathComponent("deck-unreadable-\(stamp).json"))
+        }
+        let deck = starter()
+        save(deck)
+        return deck
+    }
+
+    static func save(_ deck: Deck) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try encoder.encode(deck).write(to: folder.appendingPathComponent("deck.json"), options: .atomic)
+        } catch {
+            NSLog("버튼판 저장 실패: \(error.localizedDescription)")
+        }
+    }
+
+    /// 첫 버튼판. 이 맥에 있는 앱만 넣는다.
+    private static func starter() -> Deck {
+        let apps: [(String, String, String)] = [
+            ("Safari", "safari", "com.apple.Safari"),
+            ("Chrome", "globe", "com.google.Chrome"),
+            ("카카오톡", "message", "com.kakao.KakaoTalkMac"),
+            ("Slack", "number", "com.tinyspeck.slackmacgap"),
+            ("메일", "envelope", "com.apple.mail"),
+            ("캘린더", "calendar", "com.apple.iCal"),
+            ("메모", "note.text", "com.apple.Notes"),
+            ("Finder", "folder", "com.apple.finder"),
+            ("터미널", "terminal", "com.apple.Terminal"),
+        ]
+        let buttons = apps
+            .filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.2) != nil }
+            .map { DeckButton(title: $0.0, symbol: $0.1, action: .openApp(bundleID: $0.2)) }
+        return Deck(pages: [DeckPage(name: "기본", buttons: buttons)])
+    }
+}

@@ -1,0 +1,208 @@
+import DeckCore
+import Foundation
+import Network
+
+/// 맥 쪽 연결. 등록된 아이폰의 누름만 받아 넘긴다. 메인 큐에서만 쓴다.
+public final class DeckServer {
+    public let macID: String
+    public private(set) var devices: [PairedDevice]
+    public private(set) var pairingCode: PairingCode?
+    public private(set) var port: UInt16?
+
+    /// 등록된 기기나 연결 상태가 바뀌었을 때.
+    public var onChange: (() -> Void)?
+    /// 기기 목록을 저장한다. 저장에 실패하면 false.
+    public var saveDevices: (([PairedDevice]) -> Bool)?
+    public var layout: () -> DeckLayout = { DeckLayout(revision: 0, pages: []) }
+    public var activeButtons: () -> Set<UUID> = { [] }
+    public var perform: (UUID, @escaping (PressFailure?) -> Void) -> Void = { _, done in done(.failed) }
+
+    private final class Client {
+        let channel: Channel
+        let nonce = Secret.random()
+        var deviceID: UUID?
+        init(_ channel: Channel) { self.channel = channel }
+    }
+
+    private var clients: [ObjectIdentifier: Client] = [:]
+    private var recent: [UUID: RecentRequests] = [:]
+    private var listener: NWListener?
+    private var restarting = false
+    private var pairingTimer: Timer?
+
+    public init(macID: String, devices: [PairedDevice]) {
+        self.macID = macID
+        self.devices = devices
+    }
+
+    public var connectedDevices: Set<UUID> { Set(clients.values.compactMap(\.deviceID)) }
+
+    public func start() { restartListener() }
+
+    // MARK: 등록
+
+    /// 새 QR 내용을 만든다. 이전 코드는 바로 못 쓰게 된다.
+    @discardableResult
+    public func beginPairing(macName: String, lifetime: TimeInterval = PairingCode.lifetime) -> PairingCode {
+        let code = PairingCode(macID: macID, macName: macName)
+        pairingCode = code
+        pairingTimer?.invalidate()
+        pairingTimer = Timer.scheduledTimer(withTimeInterval: lifetime, repeats: false) { [weak self] _ in
+            self?.endPairing()
+        }
+        restartListener()
+        return code
+    }
+
+    public func endPairing() {
+        pairingTimer?.invalidate()
+        pairingTimer = nil
+        guard pairingCode != nil else { return }
+        pairingCode = nil
+        restartListener()
+        onChange?()
+    }
+
+    public func revoke(_ id: UUID) {
+        let remaining = devices.filter { $0.id != id }
+        devices = remaining
+        _ = saveDevices?(remaining)
+        recent[id] = nil
+        for client in clients.values where client.deviceID == id {
+            client.deviceID = nil
+            client.channel.send(.reject(.revoked), thenClose: true)
+        }
+        restartListener()
+        onChange?()
+    }
+
+    // MARK: 알림
+
+    public func broadcastLayout() {
+        let message = Message.layout(layout())
+        for client in clients.values where client.deviceID != nil { client.channel.send(message) }
+        broadcastState()
+    }
+
+    public func broadcastState() {
+        let message = Message.state(active: activeButtons())
+        for client in clients.values where client.deviceID != nil { client.channel.send(message) }
+    }
+
+    // MARK: 받기
+
+    /// 허용할 키 목록은 리스너를 만들 때 정해지므로 바뀔 때마다 다시 만든다. 이미 이어진 연결은 유지된다.
+    private func restartListener() {
+        guard !restarting else { return }
+        guard let old = listener else { return startListener() }
+        restarting = true
+        listener = nil
+        port = nil
+        old.stateUpdateHandler = { [weak self] state in
+            guard case .cancelled = state, let self else { return }
+            self.restarting = false
+            self.startListener()
+        }
+        old.newConnectionHandler = { $0.cancel() }
+        if case .failed = old.state { restarting = false; startListener() } else { old.cancel() }
+    }
+
+    private func startListener() {
+        var keys = devices.map { (identity: $0.id.uuidString, key: $0.key) }
+        if let code = pairingCode { keys.append((Transport.pairingIdentity, code.secret)) }
+        // 이어질 기기가 없으면 네트워크에 아예 열지 않는다.
+        guard !keys.isEmpty, let listener = try? NWListener(using: Transport.parameters(keys: keys)) else { return }
+        listener.service = NWListener.Service(name: macID, type: Transport.serviceType)
+        listener.newConnectionHandler = { [weak self] in self?.accept($0) }
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            guard let self, let listener, self.listener === listener else { return }
+            switch state {
+            case .ready:
+                self.port = listener.port?.rawValue
+                self.onChange?()
+            case .failed:
+                self.listener = nil
+                self.port = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                    guard let self, self.listener == nil else { return }
+                    self.restartListener()
+                }
+            default: break
+            }
+        }
+        self.listener = listener
+        listener.start(queue: .main)
+    }
+
+    private func accept(_ connection: NWConnection) {
+        let channel = Channel(connection)
+        let client = Client(channel)
+        let key = ObjectIdentifier(channel)
+        clients[key] = client
+        channel.onReady = { [weak client] in
+            guard let client else { return }
+            client.channel.send(.challenge(version: Wire.version, nonce: client.nonce))
+        }
+        channel.onMessage = { [weak self, weak client] message in
+            guard let self, let client else { return }
+            self.handle(message, from: client)
+        }
+        channel.onClose = { [weak self] _ in
+            self?.clients[key] = nil
+            self?.onChange?()
+        }
+        channel.start()
+        // 신원을 밝히지 않는 연결은 끊는다.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak client] in
+            if let client, client.deviceID == nil { client.channel.close() }
+        }
+    }
+
+    private func handle(_ message: Message, from client: Client) {
+        switch message {
+        case .pair(let proof, let name) where client.deviceID == nil:
+            guard let code = pairingCode, Secret.verify(proof, key: code.secret, nonce: client.nonce) else {
+                return client.channel.send(.reject(.pairingExpired), thenClose: true)
+            }
+            let device = PairedDevice(name: String(name.prefix(60)))
+            guard saveDevices?(devices + [device]) ?? true else {
+                return client.channel.send(.reject(.notAllowed), thenClose: true)
+            }
+            devices.append(device)
+            client.channel.send(.paired(deviceID: device.id, key: device.key))
+            admit(client, as: device.id)
+            endPairing()
+
+        case .hello(let id, let proof) where client.deviceID == nil:
+            guard let device = devices.first(where: { $0.id == id }),
+                  Secret.verify(proof, key: device.key, nonce: client.nonce) else {
+                return client.channel.send(.reject(.notAllowed), thenClose: true)
+            }
+            admit(client, as: id)
+
+        case .press(let request, let button, let revision):
+            guard let id = client.deviceID else { return client.channel.close() }
+            guard recent[id, default: RecentRequests()].insert(request) else { return }
+            guard revision == layout().revision else {
+                client.channel.send(.result(request: request, failure: .outdatedLayout))
+                client.channel.send(.layout(layout()))
+                return
+            }
+            perform(button) { [weak client] failure in
+                client?.channel.send(.result(request: request, failure: failure))
+            }
+
+        default:
+            client.channel.close()
+        }
+    }
+
+    private func admit(_ client: Client, as id: UUID) {
+        // 같은 아이폰이 다시 이어지면 남아 있던 옛 연결을 정리한다.
+        for other in clients.values where other !== client && other.deviceID == id { other.channel.close() }
+        client.deviceID = id
+        client.channel.send(.layout(layout()))
+        client.channel.send(.state(active: activeButtons()))
+        onChange?()
+    }
+}

@@ -1,0 +1,185 @@
+import Combine
+import DeckCore
+import Foundation
+import Network
+
+/// 아이폰 쪽 연결. 끊기면 알아서 다시 잇는다. 메인 큐에서만 쓴다.
+public final class DeckClient: ObservableObject {
+    public enum Phase: Equatable {
+        case idle, connecting, connected
+        /// 다시 시도해도 소용없는 상태.
+        case stopped(String)
+    }
+
+    @Published public private(set) var phase: Phase = .idle
+    @Published public private(set) var mac: PairedMac?
+    @Published public private(set) var layout: DeckLayout?
+    @Published public private(set) var active: Set<UUID> = []
+
+    public var onPaired: ((PairedMac) -> Void)?
+    public var onLayout: ((DeckLayout) -> Void)?
+    /// 버튼 번호와 결과(nil이면 성공).
+    public var onResult: ((UUID, PressFailure?) -> Void)?
+
+    private enum Mode {
+        case pairing(PairingCode, deviceName: String)
+        case known(PairedMac)
+    }
+
+    private var mode: Mode?
+    private var channel: Channel?
+    private var attempt = 0
+    private var pairingStarted = Date.distantPast
+    private var pending: [UUID: UUID] = [:]
+    /// 시험할 때만 쓰는 고정 주소. 없으면 Bonjour로 찾는다.
+    private let fixedEndpoint: (() -> NWEndpoint?)?
+
+    public init(mac: PairedMac? = nil, layout: DeckLayout? = nil) {
+        self.mac = mac
+        self.layout = layout
+        fixedEndpoint = nil
+    }
+
+    init(mac: PairedMac? = nil, endpoint: @escaping () -> NWEndpoint?) {
+        self.mac = mac
+        fixedEndpoint = endpoint
+    }
+
+    public func pair(_ code: PairingCode, deviceName: String) {
+        stop()
+        pairingStarted = Date()
+        mode = .pairing(code, deviceName: deviceName)
+        connect()
+    }
+
+    /// 등록된 맥에 잇는다. 이미 이어져 있으면 그대로 둔다.
+    public func start() {
+        guard let mac, channel == nil else { return }
+        mode = .known(mac)
+        connect()
+    }
+
+    /// 앱이 뒤로 갈 때 등. 다시 이으려면 start().
+    public func stop() {
+        attempt += 1
+        mode = nil
+        dropChannel()
+        phase = .idle
+    }
+
+    public func forget() {
+        stop()
+        mac = nil
+        layout = nil
+    }
+
+    /// 이어져 있을 때만 보낸다. 끊긴 동안의 누름은 모아 두지 않는다.
+    @discardableResult
+    public func press(_ button: UUID) -> Bool {
+        guard phase == .connected, let channel, let layout else { return false }
+        let request = UUID()
+        pending[request] = button
+        channel.send(.press(request: request, button: button, revision: layout.revision))
+        return true
+    }
+
+    // MARK: 내부
+
+    private func dropChannel() {
+        channel?.onClose = nil
+        channel?.close()
+        channel = nil
+        active = []
+        let lost = pending.values
+        pending = [:]
+        lost.forEach { onResult?($0, .failed) }
+    }
+
+    private func connect() {
+        guard let mode else { return }
+        attempt += 1
+        let current = attempt
+        dropChannel()
+        phase = .connecting
+
+        let macID: String
+        let key: (identity: String, key: Data)
+        switch mode {
+        case .pairing(let code, _):
+            guard Date().timeIntervalSince(pairingStarted) < 25 else {
+                self.mode = nil
+                phase = .stopped("맥을 찾지 못했어요. 같은 Wi-Fi인지, 로컬 네트워크를 허용했는지 확인하고 새 QR을 찍어 주세요")
+                return
+            }
+            macID = code.macID
+            key = (Transport.pairingIdentity, code.secret)
+        case .known(let mac):
+            macID = mac.macID
+            key = (mac.deviceID.uuidString, mac.key)
+        }
+
+        let endpoint = fixedEndpoint.map { $0() }
+            ?? .service(name: macID, type: Transport.serviceType, domain: "local.", interface: nil)
+        guard let endpoint else { return retry(after: current) }
+        let channel = Channel(NWConnection(to: endpoint, using: Transport.parameters(keys: [key])))
+        self.channel = channel
+        channel.onMessage = { [weak self] in self?.handle($0) }
+        channel.onClose = { [weak self] _ in
+            guard let self, self.attempt == current else { return }
+            self.dropChannel()
+            self.phase = .connecting
+            self.retry(after: current)
+        }
+        channel.start()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let self, self.attempt == current, self.phase == .connecting else { return }
+            self.connect()
+        }
+    }
+
+    private func retry(after current: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+            guard let self, self.attempt == current else { return }
+            self.connect()
+        }
+    }
+
+    private func handle(_ message: Message) {
+        switch message {
+        case .challenge(let version, let nonce):
+            guard version == Wire.version else { return halt(RejectReason.version.text) }
+            switch mode {
+            case .pairing(let code, let name):
+                channel?.send(.pair(proof: Secret.proof(key: code.secret, nonce: nonce), deviceName: name))
+            case .known(let mac):
+                channel?.send(.hello(deviceID: mac.deviceID, proof: Secret.proof(key: mac.key, nonce: nonce)))
+            case nil: break
+            }
+        case .paired(let id, let key):
+            guard case .pairing(let code, _) = mode else { return }
+            let mac = PairedMac(macID: code.macID, name: code.macName, deviceID: id, key: key)
+            self.mac = mac
+            mode = .known(mac)
+            onPaired?(mac)
+        case .reject(let reason):
+            halt(reason.text)
+        case .layout(let layout):
+            self.layout = layout
+            phase = .connected
+            onLayout?(layout)
+        case .state(let active):
+            self.active = active
+        case .result(let request, let failure):
+            if let button = pending.removeValue(forKey: request) { onResult?(button, failure) }
+        case .pair, .hello, .press:
+            break
+        }
+    }
+
+    private func halt(_ text: String) {
+        attempt += 1
+        mode = nil
+        dropChannel()
+        phase = .stopped(text)
+    }
+}
