@@ -70,6 +70,7 @@ struct DeckView: View {
                       spacing: 14) {
                 ForEach(page.buttons) { button in
                     DeckKey(button: button, active: client.active.contains(button.id),
+                            dimmed: client.unavailable.contains(button.id),
                             failed: session.failedButton == button.id) {
                         if let folder = button.opens { path.append(folder) } else { session.press(button.id) }
                     }
@@ -113,6 +114,7 @@ struct DeckView: View {
 struct DeckKey: View {
     let button: DeckLayout.Button
     let active: Bool
+    let dimmed: Bool
     let failed: Bool
     let press: () -> Void
 
@@ -130,7 +132,7 @@ struct DeckKey: View {
                 .onLongPressGesture(minimumDuration: 0.6, perform: press) { holding = $0 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(button.title)
-                .accessibilityValue(active ? "실행 중" : "")
+                .accessibilityValue(spoken)
                 .accessibilityHint("길게 눌러 실행")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(.default, press)
@@ -138,20 +140,30 @@ struct DeckKey: View {
             Button(action: press) { face(pressed: false) }
                 .buttonStyle(KeyStyle())
                 .accessibilityLabel(button.title)
-                .accessibilityValue(active ? "실행 중" : "")
+                .accessibilityValue(spoken)
                 .accessibilityHint(button.opens == nil ? "" : "폴더 열기")
         }
     }
 
+    /// 맥에서 상태를 받은 동안에만 보여 준다.
+    private var state: String? {
+        guard !dimmed, let labels = button.stateLabels, labels.count == 2 else { return nil }
+        return labels[active ? 1 : 0]
+    }
+    private var alerting: Bool { active && button.alertWhenOn == true }
+    private var spoken: String { dimmed ? "지금은 쓸 수 없음" : state ?? (active ? "실행 중" : "") }
+
     private func face(pressed: Bool) -> some View {
         VStack(spacing: 8) {
             icon.frame(width: 52, height: 52)
+            if let state { Text(state).font(.caption2.weight(.bold)).opacity(0.85) }
             Text(button.title).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity).padding(.vertical, 16)
-        .background(Color(hex: button.color) ?? Color(white: 0.13), in: RoundedRectangle(cornerRadius: 18))
+        .opacity(dimmed ? 0.35 : 1)
+        .background(alerting ? Color(red: 0.7, green: 0.13, blue: 0.13) : Color(hex: button.color) ?? Color(white: 0.13), in: RoundedRectangle(cornerRadius: 18))
         .overlay {
             RoundedRectangle(cornerRadius: 18)
                 .strokeBorder(failed ? Color.red : Color.white.opacity(0.08), lineWidth: failed ? 3 : 1)
@@ -159,7 +171,7 @@ struct DeckKey: View {
         .overlay(alignment: .topTrailing) {
             if failed {
                 Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red).padding(8)
-            } else if active {
+            } else if active && button.stateLabels == nil {
                 Circle().fill(.green).frame(width: 8, height: 8).padding(10)
             }
         }

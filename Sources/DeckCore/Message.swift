@@ -11,6 +11,10 @@ public struct DeckLayout: Codable, Equatable, Sendable {
         public var hold: Bool?
         /// 누르면 아이폰 안에서 이 페이지(폴더)를 연다.
         public var opens: UUID?
+        /// 상태를 글자로 보여 주는 버튼: [꺼졌을 때, 켜졌을 때].
+        public var stateLabels: [String]?
+        /// 켜진 상태를 빨간색으로 강조한다(음소거).
+        public var alertWhenOn: Bool?
 
         public init(_ button: DeckButton, iconPNG: Data?) {
             id = button.id
@@ -19,7 +23,17 @@ public struct DeckLayout: Codable, Equatable, Sendable {
             self.iconPNG = iconPNG
             color = button.color
             hold = button.hold
-            if case .folder(let page) = button.action { opens = page }
+            switch button.action {
+            case .folder(let page): opens = page
+            case .macPyeon(.micMute):
+                stateLabels = ["마이크 켜짐", "마이크 꺼짐"]
+                alertWhenOn = true
+            case .macPyeon(.inputToggle): stateLabels = ["영문", "한글"]
+            case .media(.mute):
+                stateLabels = ["소리 켜짐", "소리 꺼짐"]
+                alertWhenOn = true
+            default: break
+            }
         }
     }
 
@@ -48,7 +62,7 @@ public struct DeckLayout: Codable, Equatable, Sendable {
 }
 
 public enum PressFailure: String, Codable, Error, Sendable {
-    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, failed
+    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, failed
 
     public var text: String {
         switch self {
@@ -59,6 +73,9 @@ public enum PressFailure: String, Codable, Error, Sendable {
         case .fileNotFound: return "맥에서 파일을 찾을 수 없어요"
         case .needsPermission: return "맥에서 맥편해덱의 손쉬운 사용을 허용해 주세요"
         case .notConfigured: return "맥에서 이 버튼의 내용을 먼저 정해 주세요"
+        case .macPyeonOff: return "맥편해를 실행하고 연결을 허용해 주세요"
+        case .macPyeonPermission: return "맥편해의 손쉬운 사용을 허용해 주세요"
+        case .macPyeonDisabled: return "맥편해 설정에서 이 기능을 켜 주세요"
         case .failed: return "맥에서 실행하지 못했어요"
         }
     }
@@ -83,8 +100,8 @@ public enum Message: Codable, Equatable, Sendable {
     case paired(deviceID: UUID, key: Data)
     case reject(RejectReason)
     case layout(DeckLayout)
-    /// 실행 중인 앱의 버튼들.
-    case state(active: Set<UUID>)
+    /// active: 실행 중인 앱이나 켜진 상태의 버튼. unavailable: 지금은 쓸 수 없는 버튼(맥편해가 꺼짐).
+    case state(active: Set<UUID>, unavailable: Set<UUID>?)
     case result(request: UUID, failure: PressFailure?)
     // 아이폰 → 맥
     case pair(proof: Data, deviceName: String)

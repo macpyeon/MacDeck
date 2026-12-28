@@ -100,6 +100,9 @@ struct InspectorView: View {
         case .media(let key): Text(key.title)
         case .lockScreen: Text("맥 화면을 잠가요")
         case .shortcut(let name): Text("단축어 ‘\(name)’ 실행")
+        case .macPyeon(let command):
+            Text("맥편해: \(command.title)")
+            Text(MacPyeonLink.shared.status.text).font(.caption).foregroundStyle(.secondary)
         case .folder(let id):
             Button("폴더 열기") { model.pageID = id; model.selection = nil }
         }

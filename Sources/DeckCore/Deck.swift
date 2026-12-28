@@ -14,6 +14,25 @@ public struct Hotkey: Codable, Hashable, Sendable {
     }
 }
 
+/// 맥편해가 받는 동작. 이름은 맥편해의 DeckCommand와 같아야 한다.
+public enum MacPyeonCommand: String, Codable, CaseIterable, Sendable {
+    case windowLeft = "window.left"
+    case windowRight = "window.right"
+    case windowTop = "window.top"
+    case windowBottom = "window.bottom"
+    case windowMaximize = "window.maximize"
+    case windowCenter = "window.center"
+    case windowRestore = "window.restore"
+    case windowNextDisplay = "window.nextDisplay"
+    case windowPreviousDisplay = "window.previousDisplay"
+    case micMute = "mic.mute"
+    case inputToggle = "input.toggle"
+    case clipboardHistory = "clipboard.history"
+    case pastePlain = "clipboard.pastePlain"
+    case copyScreenText = "screen.copyText"
+    case pickColor = "screen.pickColor"
+}
+
 public enum MediaKey: String, Codable, CaseIterable, Sendable {
     case volumeUp, volumeDown, mute, playPause, next, previous
 }
@@ -30,6 +49,8 @@ public enum DeckAction: Codable, Hashable, Sendable {
     case media(MediaKey)
     case lockScreen
     case shortcut(name: String)
+    /// 맥편해에 부탁하는 동작.
+    case macPyeon(MacPyeonCommand)
     /// 다른 페이지(폴더)를 연다. 아이폰 안에서만 움직인다.
     case folder(page: UUID)
 

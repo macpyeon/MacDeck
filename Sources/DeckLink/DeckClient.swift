@@ -15,6 +15,7 @@ public final class DeckClient: ObservableObject {
     @Published public private(set) var mac: PairedMac?
     @Published public private(set) var layout: DeckLayout?
     @Published public private(set) var active: Set<UUID> = []
+    @Published public private(set) var unavailable: Set<UUID> = []
 
     public var onPaired: ((PairedMac) -> Void)?
     public var onLayout: ((DeckLayout) -> Void)?
@@ -90,6 +91,7 @@ public final class DeckClient: ObservableObject {
         channel?.close()
         channel = nil
         active = []
+        unavailable = []
         let lost = pending.values
         pending = [:]
         lost.forEach { onResult?($0, .failed) }
@@ -167,8 +169,9 @@ public final class DeckClient: ObservableObject {
             self.layout = layout
             phase = .connected
             onLayout?(layout)
-        case .state(let active):
+        case .state(let active, let unavailable):
             self.active = active
+            self.unavailable = unavailable ?? []
         case .result(let request, let failure):
             if let button = pending.removeValue(forKey: request) { onResult?(button, failure) }
         case .pair, .hello, .press:

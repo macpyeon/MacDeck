@@ -14,7 +14,7 @@ public final class DeckServer {
     /// 기기 목록을 저장한다. 저장에 실패하면 false.
     public var saveDevices: (([PairedDevice]) -> Bool)?
     public var layout: () -> DeckLayout = { DeckLayout(revision: 0, pages: []) }
-    public var activeButtons: () -> Set<UUID> = { [] }
+    public var buttonStates: () -> (active: Set<UUID>, unavailable: Set<UUID>) = { ([], []) }
     public var perform: (UUID, @escaping (PressFailure?) -> Void) -> Void = { _, done in done(.failed) }
 
     private final class Client {
@@ -85,8 +85,13 @@ public final class DeckServer {
     }
 
     public func broadcastState() {
-        let message = Message.state(active: activeButtons())
+        let message = stateMessage()
         for client in clients.values where client.deviceID != nil { client.channel.send(message) }
+    }
+
+    private func stateMessage() -> Message {
+        let states = buttonStates()
+        return .state(active: states.active, unavailable: states.unavailable)
     }
 
     // MARK: 받기
@@ -202,7 +207,7 @@ public final class DeckServer {
         for other in clients.values where other !== client && other.deviceID == id { other.channel.close() }
         client.deviceID = id
         client.channel.send(.layout(layout()))
-        client.channel.send(.state(active: activeButtons()))
+        client.channel.send(stateMessage())
         onChange?()
     }
 }

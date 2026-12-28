@@ -49,6 +49,8 @@ enum ActionRunner {
             done(nil)
         case .shortcut(let name):
             Shortcuts.run(name) { done($0 ? nil : .failed) }
+        case .macPyeon(let command):
+            MacPyeonLink.shared.run(command, done: done)
         case .folder:
             done(nil)
         }

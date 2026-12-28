@@ -221,6 +221,7 @@ struct CommitField: View {
 
 private struct LibraryView: View {
     @ObservedObject var model: DeckModel
+    @ObservedObject private var link = MacPyeonLink.shared
     @State private var picker: Picker?
 
     enum Picker: String, Identifiable { case app, web, shortcut; var id: String { rawValue } }
@@ -242,6 +243,23 @@ private struct LibraryView: View {
                 ForEach(MediaKey.allCases, id: \.self) { key in
                     item(key.title, key.symbol) { model.add(DeckButton(title: key.title, symbol: key.symbol, action: .media(key))) }
                 }
+            }
+            HStack {
+                Text("맥편해").font(.headline)
+                Text(link.status.text).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if link.status == .notInstalled {
+                    Link("맥편해 알아보기", destination: URL(string: "https://github.com/macpyeon/EasyMacKR")!).font(.caption)
+                }
+                Menu("맥편해 기능 추가") {
+                    ForEach(MacPyeonCommand.allCases, id: \.self) { command in
+                        Button { model.add(DeckButton(title: command.title, symbol: command.symbol, action: .macPyeon(command))) } label: {
+                            Label(command.title, systemImage: command.symbol)
+                        }
+                    }
+                }
+                .fixedSize()
+                .disabled(link.status == .notInstalled)
             }
             Text("Finder의 앱·파일이나 브라우저의 주소를 위 버튼판에 끌어다 놓아도 돼요.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -271,6 +289,48 @@ private struct LibraryView: View {
         panel.allowsMultipleSelection = true
         panel.prompt = "추가"
         if panel.runModal() == .OK { panel.urls.forEach { model.add(DeckModel.button(forFile: $0)) } }
+    }
+}
+
+extension MacPyeonCommand {
+    var title: String {
+        switch self {
+        case .windowLeft: return "창 왼쪽 절반"
+        case .windowRight: return "창 오른쪽 절반"
+        case .windowTop: return "창 위쪽 절반"
+        case .windowBottom: return "창 아래쪽 절반"
+        case .windowMaximize: return "창 최대화"
+        case .windowCenter: return "창 가운데"
+        case .windowRestore: return "창 원래대로"
+        case .windowNextDisplay: return "다음 모니터로"
+        case .windowPreviousDisplay: return "이전 모니터로"
+        case .micMute: return "마이크 음소거"
+        case .inputToggle: return "한/영 전환"
+        case .clipboardHistory: return "클립보드 기록"
+        case .pastePlain: return "서식 없이 붙여넣기"
+        case .copyScreenText: return "화면 글자 복사"
+        case .pickColor: return "색상 추출"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .windowLeft: return "rectangle.lefthalf.filled"
+        case .windowRight: return "rectangle.righthalf.filled"
+        case .windowTop: return "rectangle.tophalf.filled"
+        case .windowBottom: return "rectangle.bottomhalf.filled"
+        case .windowMaximize: return "rectangle.fill"
+        case .windowCenter: return "rectangle.center.inset.filled"
+        case .windowRestore: return "arrow.uturn.backward"
+        case .windowNextDisplay: return "arrow.right.square"
+        case .windowPreviousDisplay: return "arrow.left.square"
+        case .micMute: return "mic.fill"
+        case .inputToggle: return "keyboard"
+        case .clipboardHistory: return "doc.on.clipboard"
+        case .pastePlain: return "textformat"
+        case .copyScreenText: return "text.viewfinder"
+        case .pickColor: return "eyedropper"
+        }
     }
 }
 

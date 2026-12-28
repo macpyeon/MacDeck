@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         server = DeckServer(macID: Self.macID(), devices: keychain.load() ?? [])
         server.saveDevices = { [keychain] in keychain.save($0) }
         server.layout = { [unowned self] in cachedLayout }
-        server.activeButtons = { [unowned self] in runningButtons() }
+        server.buttonStates = { [unowned self] in buttonStates() }
         server.perform = { [unowned self] id, done in
             guard let button = deck.button(id) else { return done(.unknownButton) }
             ActionRunner.run(button.action, done: done)
@@ -45,6 +45,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [unowned self] _ in server.broadcastState() }
         }
+
+        MacPyeonLink.shared.onChange = { [unowned self] in server.broadcastState() }
+        MacPyeonLink.shared.start()
+        OutputMute.shared.onChange = { [unowned self] in server.broadcastState() }
+        OutputMute.shared.start()
 
         server.start()
         #if DEBUG
@@ -69,12 +74,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return id
     }
 
-    private func runningButtons() -> Set<UUID> {
+    private func buttonStates() -> (active: Set<UUID>, unavailable: Set<UUID>) {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        return Set(deck.pages.flatMap(\.buttons).filter {
-            if case .openApp(let id) = $0.action { return running.contains(id) }
-            return false
-        }.map(\.id))
+        let link = MacPyeonLink.shared
+        var active: Set<UUID> = [], unavailable: Set<UUID> = []
+        for button in deck.pages.flatMap(\.buttons) {
+            switch button.action {
+            case .openApp(let id): if running.contains(id) { active.insert(button.id) }
+            case .media(.mute): if OutputMute.shared.isMuted { active.insert(button.id) }
+            case .macPyeon(let command):
+                if link.on.contains(command.rawValue) { active.insert(button.id) }
+                if !link.supports(command) { unavailable.insert(button.id) }
+            default: break
+            }
+        }
+        return (active, unavailable)
     }
 
     private func serverChanged() {
