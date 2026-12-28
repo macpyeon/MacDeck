@@ -4,7 +4,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
-suites=(EditingTests SubscriptionTests SliderTests)
+suites=(EditingTests SubscriptionTests SliderTests GuideTests)
 [[ -n "${ONLY:-}" ]] && suites=($ONLY)
 sims=(${(f)"$(xcrun simctl list devices available | grep -oE 'iPhone [^(]*\([0-9A-F-]{36}' | grep -oE '[0-9A-F-]{36}$')"})
 [[ -n "${sims:-}" ]] || { echo "✗ 아이폰 시뮬레이터가 없어요"; exit 1; }

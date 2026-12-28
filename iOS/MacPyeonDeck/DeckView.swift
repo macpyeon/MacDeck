@@ -20,6 +20,7 @@ struct DeckView: View {
     @State private var adding = false
     @State private var showingSlots = false
     @State private var managing = false
+    @State private var helping = false
     @State private var naming: Naming?
     @State private var name = ""
     @State private var deletingFolder: DeckLayout.Button?
@@ -85,6 +86,7 @@ struct DeckView: View {
             if let page = currentPage { AddSheet(client: client, page: page.id, edit: session.edit) }
         }
         .sheet(isPresented: $showingSlots) { SubscribeSheet(store: session.store, layout: layout) }
+        .sheet(isPresented: $helping) { HelpSheet() }
         .manageSubscriptionsSheet(isPresented: $managing)
         .alert(naming == .newPage ? "새 페이지" : "페이지 이름", isPresented: Binding(
             get: { naming != nil }, set: { if !$0 { naming = nil } })) {
@@ -236,6 +238,7 @@ struct DeckView: View {
                 Toggle("화면 켜 두기", isOn: $keepAwake)
                 if layout.isFull { Button("칸 늘리기", systemImage: "square.grid.3x2") { showingSlots = true } }
                 Button("구독 관리", systemImage: "creditcard") { managing = true }
+                Button("도움말", systemImage: "questionmark.circle") { helping = true }
                 Button("QR 다시 찍기", systemImage: "qrcode.viewfinder", action: rescan)
                 Button("이 맥 등록 지우기", systemImage: "trash", role: .destructive) { confirmForget = true }
             } label: {

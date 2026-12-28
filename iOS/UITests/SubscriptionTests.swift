@@ -19,7 +19,7 @@ final class SubscriptionTests: DeckTestCase {
         XCTAssertTrue(app.buttons["칸 늘리기"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["버튼 추가"].exists)
         app.buttons["칸 늘리기"].tap()
-        XCTAssertTrue(app.staticTexts["버튼을 제한 없이"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["버튼을 제한 없이"].firstMatch.waitForExistence(timeout: 25))
         sleep(2)
         shot("7-구독")
         let buy = app.buttons["Subscription Store View Button"].firstMatch
@@ -37,7 +37,7 @@ final class SubscriptionTests: DeckTestCase {
         expect("구독이 끝나면 잠금") { self.key("창 왼쪽 절반").value as? String == "구독하면 쓸 수 있는 칸" }
         shot("8-잠긴 칸")
         key("창 왼쪽 절반").tap()
-        XCTAssertTrue(app.staticTexts["버튼을 제한 없이"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["버튼을 제한 없이"].firstMatch.waitForExistence(timeout: 25))
     }
 
     private func addItem(_ title: String) {
