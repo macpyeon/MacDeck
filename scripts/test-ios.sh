@@ -12,6 +12,8 @@ LOG=build/ios-test/serve.log
 .build/debug/deckprobe serve > "$LOG" & SERVER=$!
 trap 'kill $SERVER 2>/dev/null' EXIT
 for i in {1..50}; do [[ -s "$LOG" ]] && break; sleep 0.1; done
+# 지난 시험의 버튼판이 남지 않게 새로 설치한 상태에서 시작한다.
+xcrun simctl uninstall "$SIM" kr.macpyeon.deck.dev 2>/dev/null
 rm -rf build/ios-test/result.xcresult
 TEST_RUNNER_PAIR_CODE=$(head -1 "$LOG") xcodebuild "${common[@]}" -resultBundlePath build/ios-test/result.xcresult test-without-building
 CODE=$?

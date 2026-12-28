@@ -21,6 +21,7 @@ final class EditingTests: XCTestCase {
 
         // 누르기와 상태 표시
         XCTAssertTrue(key("하나").waitForExistence(timeout: 15))
+        expect("맥과 연결") { self.app.buttons["버튼판 편집"].isEnabled }
         key("마이크").tap()
         expect("음소거 표시") { self.key("마이크").value as? String == "마이크 꺼짐" }
         shot("1-버튼판")
@@ -65,6 +66,39 @@ final class EditingTests: XCTestCase {
         app.alerts.buttons["확인"].tap()
         expect("새 페이지로 이동") { self.app.buttons["game"].exists }
         shot("5-새 페이지")
+
+        // 폴더 만들기, 들어가기, 안에 추가, 삭제
+        app.buttons["버튼 추가"].tap()
+        let folder = app.textFields["새 폴더 이름"]
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        folder.tap()
+        folder.typeText("tools\n")
+        expect("폴더 추가") { self.app.buttons["tools 삭제"].exists }
+        key("tools").tap()
+        app.buttons["폴더 열기"].tap()
+        XCTAssertTrue(app.buttons["tools 폴더 닫기"].waitForExistence(timeout: 5))
+        app.buttons["버튼 추가"].tap()
+        XCTAssertTrue(app.staticTexts["메모"].waitForExistence(timeout: 5))
+        app.staticTexts["메모"].tap()
+        expect("폴더 안에 추가") { self.app.buttons["메모 삭제"].exists }
+        shot("6-폴더 안")
+        app.buttons["tools 폴더 닫기"].tap()
+        XCTAssertTrue(app.buttons["tools 삭제"].waitForExistence(timeout: 3))
+        app.buttons["tools 삭제"].tap()
+        app.alerts.buttons["삭제"].tap()
+        expect("폴더 삭제") { !self.app.buttons["tools 삭제"].exists }
+
+        // 페이지 이름 바꾸기와 삭제
+        app.buttons["game"].firstMatch.tap()
+        app.buttons["페이지 이름 바꾸기"].tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 3))
+        name.typeText("2")
+        app.alerts.buttons["확인"].tap()
+        expect("페이지 이름") { self.app.buttons["game2"].exists }
+        app.buttons["game2"].firstMatch.tap()
+        app.buttons["이 페이지 삭제"].tap()
+        app.alerts.buttons["삭제"].tap()
+        expect("페이지 삭제") { !self.app.buttons["game2"].exists && self.key("셋").exists }
 
         app.buttons["완료"].tap()
         expect("편집 끝") { self.app.buttons["버튼판 편집"].exists }
