@@ -59,8 +59,26 @@ enum ActionRunner {
             Shortcuts.run(name) { done($0 ? nil : .failed) }
         case .macPyeon(let command):
             MacPyeonLink.shared.run(command, done: done)
-        case .folder:
+        case .folder, .level:
             done(nil)
+        }
+    }
+
+    static func slide(_ level: DeckLevel, to value: Double, done: @escaping Done) {
+        guard isInUse else { return done(.macLocked) }
+        switch level {
+        case .volume: done(Sound.shared.setVolume(value, input: false))
+        case .micVolume: done(Sound.shared.setVolume(value, input: true))
+        case .brightness: MacPyeonLink.shared.setBrightness(value, done: done)
+        }
+    }
+
+    /// 지금 값(0...1). 조절할 수 없으면 nil.
+    static func value(of level: DeckLevel) -> Double? {
+        switch level {
+        case .volume: return Sound.shared.volume(input: false)
+        case .micVolume: return Sound.shared.volume(input: true)
+        case .brightness: return MacPyeonLink.shared.brightness
         }
     }
 

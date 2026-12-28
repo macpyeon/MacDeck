@@ -57,6 +57,8 @@ public enum MacPyeonCommand: String, Codable, CaseIterable, Sendable {
 
 public enum MediaKey: String, Codable, CaseIterable, Sendable {
     case volumeUp, volumeDown, mute, playPause, next, previous
+    /// 새로 추가할 수 있는 것. 소리 크기는 조절 막대(DeckLevel)로 바꿨다.
+    public static let buttons: [MediaKey] = [.mute, .playPause, .next, .previous]
 }
 
 /// 버튼이 맥에서 실행하는 동작. 아이폰에는 보내지 않는다.
@@ -69,6 +71,8 @@ public enum DeckAction: Codable, Hashable, Sendable {
     case hotkey(Hotkey)
     case text(String)
     case media(MediaKey)
+    /// 막대를 밀어 조절한다.
+    case level(DeckLevel)
     case lockScreen
     case shortcut(name: String)
     /// 맥편해에 부탁하는 동작.

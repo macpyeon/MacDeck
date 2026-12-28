@@ -4,13 +4,13 @@ import SwiftUI
 
 /// 버튼판의 버튼 하나. 길게 눌러 끌면 언제나 자리를 옮긴다.
 /// 편집 중에는 누르면 바꾸기 화면이 열리고, 왼쪽 위 −로 삭제한다.
-struct KeyCell: View {
-    let key: DeckKey
+struct KeyCell<Content: View>: View {
+    let button: DeckLayout.Button
+    let editing: Bool
     let remove: () -> Void
     let drop: (UUID) -> Void
+    @ViewBuilder let content: Content
     @State private var targeted = false
-
-    private var button: DeckLayout.Button { key.button }
 
     var body: some View {
         movable
@@ -23,7 +23,7 @@ struct KeyCell: View {
                 return true
             } isTargeted: { targeted = $0 }
             .overlay(alignment: .topLeading) {
-                if key.editing {
+                if editing {
                     Button(action: remove) {
                         Image(systemName: "minus.circle.fill").font(.title2)
                             .symbolRenderingMode(.palette).foregroundStyle(.white, .red)
@@ -37,7 +37,7 @@ struct KeyCell: View {
 
     /// '길게 눌러 실행' 버튼은 꾹 누르기가 실행이라, 편집 중에만 옮긴다.
     @ViewBuilder private var movable: some View {
-        if button.hold == true && !key.editing { key } else { key.draggable(button.id.uuidString) }
+        if button.hold == true && !editing { content } else { content.draggable(button.id.uuidString) }
     }
 }
 

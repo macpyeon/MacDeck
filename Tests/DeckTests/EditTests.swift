@@ -70,6 +70,23 @@ struct EditTests {
     }
 }
 
+struct LevelTests {
+    @Test func stepButtonsBecomeOneSlider() {
+        let down = DeckButton(title: "볼륨 내리기", symbol: "a", action: .media(.volumeDown))
+        let up = DeckButton(title: "볼륨 올리기", symbol: "a", action: .media(.volumeUp))
+        let bright = DeckButton(title: "화면 밝게", symbol: "a", action: .macPyeon(.brightnessUp))
+        let mute = DeckButton(title: "소리 끄기", symbol: "a", action: .media(.mute))
+        var deck = Deck(pages: [DeckPage(name: "1", buttons: [down, mute, up]), DeckPage(name: "2", buttons: [bright, up])])
+        deck.replaceStepButtons()
+        #expect(deck.pages.map { $0.buttons.map(\.action) } == [[.level(.volume), .media(.mute)], [.level(.brightness)]])
+        #expect(deck.pages[0].buttons[0].id == down.id)
+        let once = deck
+        deck.replaceStepButtons()
+        #expect(deck == once)
+        #expect(DeckLayout(deck: deck) { _ in nil }.pages[0].buttons.map(\.slider) == [true, nil])
+    }
+}
+
 struct PhoneEditTests {
     let a = DeckButton(title: "a", symbol: "star", action: .lockScreen)
     let b = DeckButton(title: "b", symbol: "star", action: .lockScreen)

@@ -268,4 +268,39 @@ import Testing
         #expect(try Wire.encode(.layout(layout)).count < Wire.maxLength)
         #expect(layout.pages[0].buttons.count == 500 && layout.pages[0].buttons[0].iconPNG != nil)
     }
+
+    /// 막대를 빠르게 밀어도 요청이 쌓이지 않고 마지막 값이 맥에 닿는다.
+    @Test func slidingSendsLastValue() async {
+        let device = PairedDevice(name: "a")
+        let server = makeServer(devices: [device])
+        var level = 0.5
+        var received: [Double] = []
+        let id = button.id
+        server.buttonStates = { ([], [], [id: level]) }
+        server.slide = { _, value, done in
+            received.append(value)
+            // 느린 맥
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { level = value; done(nil); server.broadcastState() }
+        }
+        server.start()
+        let client = makeClient(server, mac: mac(server, device))
+        client.start()
+        #expect(await wait { client.levels[id] == 0.5 })
+        for step in 1...50 {
+            client.slide(id, to: 0.5 + Double(step) / 100)
+            #expect(client.levels[id] == 0.5 + Double(step) / 100) // 늦게 온 옛 값으로 튀지 않는다.
+            try? await Task.sleep(for: .milliseconds(3))
+        }
+        #expect(await wait { received.last == 1 && level == 1 })
+        #expect(received.count < 25)
+        // 다 민 뒤에는 맥에서 바뀐 값을 다시 따른다.
+        level = 0.2
+        server.broadcastState()
+        #expect(await wait { client.levels[id] == 0.2 })
+        // 범위를 벗어난 값은 보내지 않는다.
+        client.slide(id, to: 7)
+        #expect(await wait { received.last == 1 })
+        client.stop()
+        #expect(client.levels.isEmpty)
+    }
 }

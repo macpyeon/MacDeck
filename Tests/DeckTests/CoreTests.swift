@@ -15,7 +15,7 @@ struct CoreTests {
     }
 
     @Test func wireLengthLimits() throws {
-        let data = try Wire.encode(.state(active: [], unavailable: nil))
+        let data = try Wire.encode(.state(active: [], unavailable: nil, levels: nil))
         #expect(Wire.bodyLength(data.prefix(4)) == data.count - 4)
         #expect(Wire.bodyLength(Data([0, 0, 0, 0])) == nil)
         #expect(Wire.bodyLength(Data([255, 255, 255, 255])) == nil)

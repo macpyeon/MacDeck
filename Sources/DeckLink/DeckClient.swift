@@ -16,6 +16,8 @@ public final class DeckClient: ObservableObject {
     @Published public private(set) var layout: DeckLayout?
     @Published public private(set) var active: Set<UUID> = []
     @Published public private(set) var unavailable: Set<UUID> = []
+    /// 막대의 값(0...1). 밀고 있는 막대는 손가락을 따른다.
+    @Published public private(set) var levels: [UUID: Double] = [:]
 
     /// 맥이 이 아이폰의 키를 거듭 거절한다. 꺼져 있던 사이 해제됐을 수 있다.
     @Published public private(set) var refused = false
@@ -43,6 +45,11 @@ public final class DeckClient: ObservableObject {
     private var pairingStarted = Date.distantPast
     private var pending: [UUID: UUID] = [:]
     private var pendingEdits: Set<UUID> = []
+    /// 답을 기다리는 막대 요청과, 그사이 새로 정해진 마지막 값.
+    private var sliding: [UUID: UUID] = [:]
+    private var nextLevel: [UUID: Double] = [:]
+    private var touched: [UUID: Date] = [:]
+    private var macLevels: [UUID: Double] = [:]
     /// 확인한 뒤에만 맥에 알린다. 모르는 채로 보내면 구독이 끊긴 것으로 보인다.
     private var subscription: Message?
     /// 시험할 때만 쓰는 고정 주소. 없으면 Bonjour로 찾는다.
@@ -101,6 +108,33 @@ public final class DeckClient: ObservableObject {
         return true
     }
 
+    /// 막대를 민다. 답이 올 때까지는 마지막 값만 모아 두어, 느린 연결에서도 밀리지 않는다.
+    public func slide(_ button: UUID, to value: Double) {
+        guard phase == .connected, levels[button] != nil else { return }
+        let value = min(1, max(0, value))
+        levels[button] = value
+        touched[button] = Date()
+        if sliding.values.contains(button) { nextLevel[button] = value } else { sendLevel(button, value) }
+    }
+
+    private func sendLevel(_ button: UUID, _ value: Double) {
+        guard let channel, let layout else { return }
+        let request = UUID()
+        sliding[request] = button
+        channel.send(.slide(request: request, button: button, value: value, revision: layout.revision))
+    }
+
+    /// 방금 민 막대는 맥에서 늦게 온 옛 값으로 튀지 않게 잠시 그대로 둔다.
+    private func mergeLevels() {
+        let settled = Date().addingTimeInterval(-0.6)
+        touched = touched.filter { $0.value > settled }
+        levels = macLevels.merging(touched.keys.compactMap { id in levels[id].map { (id, $0) } }) { $1 }
+        guard !touched.isEmpty else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+            if let self, !self.touched.isEmpty { self.mergeLevels() }
+        }
+    }
+
     /// 편집은 맥에서 이루어지고, 바뀐 버튼판이 돌아온다.
     public func edit(_ change: DeckEdit) {
         guard phase == .connected, let channel else { onEditResult?(.failed); return }
@@ -127,6 +161,11 @@ public final class DeckClient: ObservableObject {
         channel = nil
         active = []
         unavailable = []
+        levels = [:]
+        macLevels = [:]
+        sliding = [:]
+        nextLevel = [:]
+        touched = [:]
         let lost = pending.values
         pending = [:]
         lost.forEach { onResult?($0, .failed) }
@@ -219,15 +258,22 @@ public final class DeckClient: ObservableObject {
             refused = false
             if isNew, let subscription { channel?.send(subscription) }
             onLayout?(layout)
-        case .state(let active, let unavailable):
+        case .state(let active, let unavailable, let levels):
             self.active = active
             self.unavailable = unavailable ?? []
+            macLevels = levels ?? [:]
+            mergeLevels()
         case .result(let request, let failure):
             if let button = pending.removeValue(forKey: request) { onResult?(button, failure) }
+            if let button = sliding.removeValue(forKey: request) {
+                let next = nextLevel.removeValue(forKey: button)
+                if failure != nil { touched[button] = nil; mergeLevels(); onResult?(button, failure) }
+                else if let next { sendLevel(button, next) }
+            }
             if pendingEdits.remove(request) != nil { onEditResult?(failure) }
         case .catalog(let items):
             catalog = items
-        case .pair, .hello, .press, .edit, .requestCatalog, .subscription:
+        case .pair, .hello, .press, .slide, .edit, .requestCatalog, .subscription:
             break
         }
     }

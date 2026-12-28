@@ -7,7 +7,10 @@ enum Catalog {
         let macPyeon = MacPyeonCommand.groups.flatMap(\.commands).filter(MacPyeonLink.shared.supports).map {
             CatalogItem(id: "macpyeon:" + $0.rawValue, group: .macPyeon, title: $0.title, symbol: $0.symbol)
         }
-        let system = MediaKey.allCases.map {
+        let levels = DeckLevel.allCases.filter { ActionRunner.value(of: $0) != nil }.map {
+            CatalogItem(id: "level:" + $0.rawValue, group: .system, title: $0.title + " 조절 막대", symbol: $0.symbol)
+        }
+        let system = levels + MediaKey.buttons.map {
             CatalogItem(id: "media:" + $0.rawValue, group: .system, title: $0.title, symbol: $0.symbol)
         } + [CatalogItem(id: "lock", group: .system, title: "화면 잠금", symbol: "lock.fill")]
         // 아이콘을 그리는 데 시간이 걸려 뒤에서 만든다.
@@ -31,8 +34,10 @@ enum Catalog {
         case "app":
             // 목록에 보여 준 앱만 받는다.
             return InstalledApp.all().first { $0.id == value }.map(DeckModel.button(for:))
+        case "level":
+            return DeckLevel(rawValue: value).map(\.button)
         case "media":
-            return MediaKey(rawValue: value).map { DeckButton(title: $0.title, symbol: $0.symbol, action: .media($0)) }
+            return MediaKey(rawValue: value).flatMap { MediaKey.buttons.contains($0) ? $0 : nil }.map { DeckButton(title: $0.title, symbol: $0.symbol, action: .media($0)) }
         case "macpyeon":
             return MacPyeonCommand(rawValue: value).map(\.button)
         default: return nil

@@ -14,9 +14,11 @@ public final class DeckServer {
     /// 기기 목록을 저장한다. 저장에 실패하면 false.
     public var saveDevices: (([PairedDevice]) -> Bool)?
     public var layout: () -> DeckLayout = { DeckLayout(revision: 0, pages: []) }
-    public var buttonStates: () -> (active: Set<UUID>, unavailable: Set<UUID>) = { ([], []) }
+    public var buttonStates: () -> (active: Set<UUID>, unavailable: Set<UUID>, levels: [UUID: Double]) = { ([], [], [:]) }
     public var perform: (UUID, @escaping (PressFailure?) -> Void) -> Void = { _, done in done(.failed) }
 
+    /// 막대 조절. 값은 0...1로 확인해서 넘긴다.
+    public var slide: (UUID, Double, @escaping (PressFailure?) -> Void) -> Void = { _, _, done in done(.failed) }
     public var edit: (DeckEdit) -> PressFailure? = { _ in .editingOff }
     /// 구독 상태를 새로 받았을 때.
     public var onSubscription: (() -> Void)?
@@ -108,7 +110,7 @@ public final class DeckServer {
 
     private func stateMessage() -> Message {
         let states = buttonStates()
-        return .state(active: states.active, unavailable: states.unavailable)
+        return .state(active: states.active, unavailable: states.unavailable, levels: states.levels)
     }
 
     // MARK: 받기
@@ -212,6 +214,18 @@ public final class DeckServer {
                 return
             }
             perform(button) { [weak client] failure in
+                client?.channel.send(.result(request: request, failure: failure))
+            }
+
+        case .slide(let request, let button, let value, let revision):
+            guard let id = client.deviceID, (0...1).contains(value) else { return client.channel.close() }
+            guard recent[id, default: RecentRequests()].insert(request) else { return }
+            guard revision == layout().revision else {
+                client.channel.send(.result(request: request, failure: .outdatedLayout))
+                client.channel.send(.layout(layout()))
+                return
+            }
+            slide(button, value) { [weak client] failure in
                 client?.channel.send(.result(request: request, failure: failure))
             }
 

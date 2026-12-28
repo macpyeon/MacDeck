@@ -173,6 +173,10 @@ struct KeyPreview: View {
             }
             .frame(width: 46, height: 46)
             Text(button.title).font(.caption.weight(.medium)).lineLimit(1).padding(.horizontal, 6)
+            if case .level = button.action {
+                Capsule().fill(.white.opacity(0.25)).frame(width: 64, height: 5)
+                    .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: 36) }
+            }
         }
         .foregroundStyle(.white)
         .frame(width: 104, height: 104)
@@ -254,7 +258,10 @@ private struct LibraryView: View {
                 item("단축어", "square.2.layers.3d") { picker = .shortcut }
                 item("폴더", "folder") { model.addFolder() }
                 item("화면 잠금", "lock") { model.add(DeckButton(title: "화면 잠금", symbol: "lock.fill", action: .lockScreen)) }
-                ForEach(MediaKey.allCases, id: \.self) { key in
+                ForEach(DeckLevel.allCases, id: \.self) { level in
+                    item(level.title + " 막대", level.symbol) { model.add(level.button) }
+                }
+                ForEach(MediaKey.buttons, id: \.self) { key in
                     item(key.title, key.symbol) { model.add(DeckButton(title: key.title, symbol: key.symbol, action: .media(key))) }
                 }
             }
@@ -313,7 +320,7 @@ extension MacPyeonCommand {
     static let groups: [(title: String, commands: [MacPyeonCommand])] = [
         ("창 배치", [.windowLeft, .windowRight, .windowTop, .windowBottom, .windowMaximize, .windowCenter, .windowRestore,
                   .windowNextDisplay, .windowPreviousDisplay]),
-        ("화면", [.brightnessUp, .brightnessDown, .displaySleep, .darkMode, .desktopIcons]),
+        ("화면", [.displaySleep, .darkMode, .desktopIcons]),
         ("소리·입력", [.micMute, .nextInput, .nextOutput, .inputToggle]),
         ("클립보드·도구", [.clipboardHistory, .pastePlain, .copyScreenText, .pickColor]),
         ("파일", [.newTextFile, .terminalHere, .normalizeNames, .zipForWindows, .unzip, .ejectAll, .emptyTrash]),

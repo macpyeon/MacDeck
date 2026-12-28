@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         #endif
         #if DEBUG
         if let i = CommandLine.arguments.firstIndex(of: "--media"), let key = MediaKey(rawValue: CommandLine.arguments[i + 1]) {
+            Sound.shared.start()
             print(DirectControl.run(key)?.rawValue ?? "성공")
             exit(0)
         }
@@ -50,6 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             guard !deck.locked(slots: model.slots).contains(id) else { return done(.slotLocked) }
             ActionRunner.run(button.action, done: done)
         }
+        server.slide = { [unowned self] id, value, done in
+            guard let button = deck.button(id), case .level(let level) = button.action else { return done(.unknownButton) }
+            guard !deck.locked(slots: model.slots).contains(id) else { return done(.slotLocked) }
+            ActionRunner.slide(level, to: value, done: done)
+        }
         server.edit = { [unowned self] change in
             Self.phoneEditing ? model.applyFromPhone(change) : .editingOff
         }
@@ -67,10 +73,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             center.addObserver(forName: name, object: nil, queue: .main) { [unowned self] _ in server.broadcastState() }
         }
 
-        MacPyeonLink.shared.onChange = { [unowned self] in server.broadcastState() }
+        MacPyeonLink.shared.onChange = { [unowned self] in stateChangedSoon() }
         MacPyeonLink.shared.start()
-        OutputMute.shared.onChange = { [unowned self] in server.broadcastState() }
-        OutputMute.shared.start()
+        Sound.shared.onChange = { [unowned self] in stateChangedSoon() }
+        Sound.shared.start()
 
         server.start()
         #if DEBUG
@@ -95,8 +101,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let link = MacPyeonLink.shared
         link.onChange = { log("상태 \(link.on.sorted())") }
         link.start()
+        Sound.shared.onChange = { log("소리 알림") }
+        Sound.shared.start()
         for (i, name) in names.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 * Double(i + 1)) {
+                // volume=0.3 처럼 쓰면 막대를 그 값으로 민다.
+                let parts = name.split(separator: "=").map(String.init)
+                if parts.count == 2, let level = DeckLevel(rawValue: parts[0]), let value = Double(parts[1]) {
+                    log("\(level) 지금 \(ActionRunner.value(of: level).map { "\($0)" } ?? "없음")")
+                    ActionRunner.slide(level, to: value) { log("\(name): \($0?.rawValue ?? "성공")") }
+                    return DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        log("\(level) 뒤 \(ActionRunner.value(of: level).map { "\($0)" } ?? "없음")")
+                    }
+                }
                 guard let command = MacPyeonCommand(rawValue: name) else { return log("\(name): 모르는 동작") }
                 link.run(command) { log("\(name): \($0?.rawValue ?? "성공")") }
             }
@@ -124,21 +141,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func togglePhoneEditing() { Self.phoneEditing.toggle() }
 
-    private func buttonStates() -> (active: Set<UUID>, unavailable: Set<UUID>) {
+    private var stateWork = false
+    /// 막대를 미는 동안에는 상태가 쉴 새 없이 바뀌므로 묶어서 알린다.
+    private func stateChangedSoon() {
+        guard !stateWork else { return }
+        stateWork = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.stateWork = false
+            self?.server.broadcastState()
+        }
+    }
+
+    private func buttonStates() -> (active: Set<UUID>, unavailable: Set<UUID>, levels: [UUID: Double]) {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         let link = MacPyeonLink.shared
         var active: Set<UUID> = [], unavailable: Set<UUID> = []
+        var levels: [UUID: Double] = [:]
         for button in deck.pages.flatMap(\.buttons) {
             switch button.action {
             case .openApp(let id): if running.contains(id) { active.insert(button.id) }
-            case .media(.mute): if OutputMute.shared.isMuted { active.insert(button.id) }
+            case .media(.mute): if Sound.shared.isMuted { active.insert(button.id) }
+            case .level(let level):
+                if let value = ActionRunner.value(of: level) { levels[button.id] = value } else { unavailable.insert(button.id) }
             case .macPyeon(let command):
                 if link.on.contains(command.rawValue) { active.insert(button.id) }
                 if !link.supports(command) { unavailable.insert(button.id) }
             default: break
             }
         }
-        return (active, unavailable)
+        return (active, unavailable, levels)
     }
 
     private func serverChanged() {

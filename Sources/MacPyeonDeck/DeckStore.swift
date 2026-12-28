@@ -18,7 +18,10 @@ enum DeckStore {
                 unreadable = true
                 return starter()
             }
-            if let deck = try? JSONDecoder().decode(Deck.self, from: data), deck.format == Deck.currentFormat {
+            if var deck = try? JSONDecoder().decode(Deck.self, from: data), deck.format == Deck.currentFormat {
+                let old = deck
+                deck.replaceStepButtons()
+                if deck != old { deck.revision += 1; save(deck) }
                 return deck
             }
             // 읽을 수 없는 파일은 덮어쓰지 않고 옆에 남겨 둔다.

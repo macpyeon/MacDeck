@@ -110,23 +110,66 @@ struct DeckView: View {
         }
     }
 
+    /// 막대는 한 줄을 다 쓰므로, 막대 앞뒤로 나눠서 놓는다.
+    private enum Block: Identifiable {
+        case keys([DeckLayout.Button])
+        case bar(DeckLayout.Button)
+        var id: String {
+            switch self {
+            case .keys(let buttons): return "keys-" + (buttons.first?.id.uuidString ?? "")
+            case .bar(let button): return button.id.uuidString
+            }
+        }
+    }
+
+    private func blocks(_ page: DeckLayout.Page) -> [Block] {
+        var result: [Block] = [], keys: [DeckLayout.Button] = []
+        for button in page.buttons {
+            guard button.slider == true else { keys.append(button); continue }
+            if !keys.isEmpty { result.append(.keys(keys)); keys = [] }
+            result.append(.bar(button))
+        }
+        return result + [.keys(keys)] // 맨 뒤에는 늘 추가 칸이 있다.
+    }
+
     private func grid(_ page: DeckLayout.Page) -> some View {
-        ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: height == .compact ? 5 : 3),
-                      spacing: 14) {
-                ForEach(page.buttons) { button in
-                    KeyCell(key: key(button), remove: { remove(button) }) {
-                        session.edit(.move(button: $0, page: page.id, target: button.id))
+        let blocks = blocks(page)
+        return ScrollView {
+            VStack(spacing: 14) {
+                ForEach(blocks) { block in
+                    switch block {
+                    case .bar(let button): cell(button, page)
+                    case .keys(let buttons):
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: height == .compact ? 5 : 3),
+                                  spacing: 14) {
+                            ForEach(buttons) { cell($0, page) }
+                            if block.id == blocks.last?.id {
+                                AddKey(layout: layout, add: { if layout.isFull { showingSlots = true } else { adding = true } }) {
+                                    session.edit(.move(button: $0, page: page.id, target: nil))
+                                }
+                                .disabled(!connected)
+                            }
+                        }
                     }
                 }
-                AddKey(layout: layout, add: { if layout.isFull { showingSlots = true } else { adding = true } }) {
-                    session.edit(.move(button: $0, page: page.id, target: nil))
-                }
-                .disabled(!connected)
             }
             .padding(16)
         }
         .accessibilityLabel(page.name)
+    }
+
+    private func cell(_ button: DeckLayout.Button, _ page: DeckLayout.Page) -> some View {
+        KeyCell(button: button, editing: editing, remove: { remove(button) }) {
+            session.edit(.move(button: $0, page: page.id, target: button.id))
+        } content: {
+            if button.slider == true {
+                SliderBar(button: button, value: client.levels[button.id], failed: session.failedButton == button.id, editing: editing) {
+                    client.slide(button.id, to: $0)
+                } tap: {
+                    if editing { selected = button.id } else { showingSlots = true }
+                }
+            } else { key(button) }
+        }
     }
 
     private func key(_ button: DeckLayout.Button) -> DeckKey {

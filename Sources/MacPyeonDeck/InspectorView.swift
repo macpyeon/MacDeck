@@ -28,13 +28,13 @@ struct InspectorView: View {
                 section("동작") { action }
                 section("아이콘") { icon }
                 section("배경색") { colors }
-                Toggle("길게 눌러야 실행", isOn: Binding(
+                if !isLevel { Toggle("길게 눌러야 실행", isOn: Binding(
                     get: { button.hold == true },
                     set: { on in model.update(button.id) { $0.hold = on ? true : nil } }))
-                    .help("실수로 누르면 곤란한 버튼에 쓰세요")
+                    .help("실수로 누르면 곤란한 버튼에 쓰세요") }
                 Divider()
                 HStack {
-                    if !isFolder {
+                    if !isFolder && !isLevel {
                         Button("시험 실행") {
                             result = "실행 중…"
                             test(button) { result = $0?.text ?? "실행했어요" }
@@ -50,6 +50,7 @@ struct InspectorView: View {
         .onReceive(timer) { _ in trusted = AXIsProcessTrusted() }
     }
 
+    private var isLevel: Bool { if case .level = button.action { return true } else { return false } }
     private var isFolder: Bool { if case .folder = button.action { return true } else { return false } }
 
     private func section(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
@@ -98,6 +99,9 @@ struct InspectorView: View {
             .lineLimit(3...8).textFieldStyle(.roundedBorder)
             Text("암호화하지 않고 저장돼요. 비밀번호는 넣지 마세요.").font(.caption).foregroundStyle(.secondary)
         case .media(let key): Text(key.title)
+        case .level(let level):
+            Text("아이폰에서 막대를 밀어 \(level.title)를 조절해요")
+            if level == .brightness { Text("맥편해: \(MacPyeonLink.shared.status.text)").font(.caption).foregroundStyle(.secondary) }
         case .lockScreen: Text("맥 화면을 잠가요")
         case .shortcut(let name): Text("단축어 ‘\(name)’ 실행")
         case .macPyeon(let command):

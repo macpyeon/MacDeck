@@ -17,6 +17,8 @@ public struct DeckLayout: Codable, Equatable, Sendable {
         public var alertWhenOn: Bool?
         /// 구독해야 쓸 수 있는 칸.
         public var locked: Bool?
+        /// 누르지 않고 밀어서 조절하는 막대.
+        public var slider: Bool?
 
         public init(_ button: DeckButton, iconPNG: Data?, locked: Bool = false) {
             self.locked = locked ? true : nil
@@ -28,6 +30,7 @@ public struct DeckLayout: Codable, Equatable, Sendable {
             hold = button.hold
             switch button.action {
             case .folder(let page): opens = page
+            case .level: slider = true
             case .macPyeon(.micMute):
                 stateLabels = ["마이크 켜짐", "마이크 꺼짐"]
                 alertWhenOn = true
@@ -84,7 +87,7 @@ public struct DeckLayout: Codable, Equatable, Sendable {
 }
 
 public enum PressFailure: String, Codable, Error, Sendable {
-    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, invalidEdit, slotsFull, slotLocked, editingOff, volumeFixed, nothingToUndo, notSaved, failed
+    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, invalidEdit, slotsFull, slotLocked, editingOff, volumeFixed, micFixed, nothingToUndo, notSaved, failed
 
     public var text: String {
         switch self {
@@ -103,6 +106,7 @@ public enum PressFailure: String, Codable, Error, Sendable {
         case .slotLocked: return "구독하면 쓸 수 있는 칸이에요"
         case .editingOff: return "맥에서 ‘아이폰에서 편집 허용’을 켜 주세요"
         case .volumeFixed: return "이 스피커는 맥에서 소리를 조절할 수 없어요"
+        case .micFixed: return "이 마이크는 맥에서 크기를 조절할 수 없어요"
         case .nothingToUndo: return "되돌릴 아이폰 편집이 없어요"
         case .notSaved: return "맥에 저장하지 못했어요. 맥의 저장 공간을 확인해 주세요"
         case .failed: return "맥에서 실행하지 못했어요"
@@ -129,14 +133,16 @@ public enum Message: Codable, Equatable, Sendable {
     case paired(deviceID: UUID, key: Data)
     case reject(RejectReason)
     case layout(DeckLayout)
-    /// active: 실행 중인 앱이나 켜진 상태의 버튼. unavailable: 지금은 쓸 수 없는 버튼(맥편해가 꺼짐).
-    case state(active: Set<UUID>, unavailable: Set<UUID>?)
+    /// active: 실행 중인 앱이나 켜진 상태의 버튼. unavailable: 지금은 쓸 수 없는 버튼(맥편해가 꺼짐). levels: 막대의 값(0...1).
+    case state(active: Set<UUID>, unavailable: Set<UUID>?, levels: [UUID: Double]?)
     case result(request: UUID, failure: PressFailure?)
     case catalog([CatalogItem])
     // 아이폰 → 맥
     case pair(proof: Data, deviceName: String)
     case hello(deviceID: UUID, proof: Data)
     case press(request: UUID, button: UUID, revision: Int)
+    /// 막대를 이 값(0...1)으로.
+    case slide(request: UUID, button: UUID, value: Double, revision: Int)
     case edit(request: UUID, change: DeckEdit)
     case requestCatalog
     /// 구독이 끝나는 때. 구독하지 않으면 nil.
@@ -145,7 +151,7 @@ public enum Message: Codable, Equatable, Sendable {
 
 /// 길이(4바이트, 빅 엔디언) + JSON.
 public enum Wire {
-    public static let version = 4
+    public static let version = 5
     public static let maxLength = 8 * 1024 * 1024
 
     public static func encode(_ message: Message) throws -> Data {

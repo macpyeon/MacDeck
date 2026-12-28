@@ -17,11 +17,12 @@ final class MacPyeonLink: ObservableObject {
         }
     }
 
-    private struct Request: Encodable { let id: Int; let run: String }
+    private struct Request: Encodable { let id: Int; let run: String; var value: Double? }
     private struct Reply: Decodable {
         var version: Int?
         var actions: [String]?
         var on: [String]?
+        var levels: [String: Double]?
         var id: Int?
         var error: String?
     }
@@ -29,6 +30,10 @@ final class MacPyeonLink: ObservableObject {
     @Published private(set) var status: Status = .notInstalled
     /// 켜져 있는 상태의 동작 이름(마이크 음소거, 한글 입력).
     private(set) var on: Set<String> = []
+    private var levels: [String: Double] = [:]
+    private static let brightnessName = "display.brightness"
+    /// 화면 밝기(0...1). 맥편해가 없거나 옛 버전이면 nil.
+    var brightness: Double? { status == .connected && actions.contains(Self.brightnessName) ? levels[Self.brightnessName] : nil }
     var onChange: () -> Void = {}
 
     private static let bundleID = "kr.macpyeon.MacPyeon"
@@ -57,7 +62,15 @@ final class MacPyeonLink: ObservableObject {
     }
 
     func run(_ command: MacPyeonCommand, done: @escaping ActionRunner.Done) {
-        guard supports(command) else {
+        send(command.rawValue, done: done)
+    }
+
+    func setBrightness(_ value: Double, done: @escaping ActionRunner.Done) {
+        send(Self.brightnessName, value: value, done: done)
+    }
+
+    private func send(_ name: String, value: Double? = nil, done: @escaping ActionRunner.Done) {
+        guard status == .connected, actions.contains(name) else {
             refusals = 0
             refresh()
             return done(.macPyeonOff)
@@ -65,7 +78,7 @@ final class MacPyeonLink: ObservableObject {
         nextID += 1
         let id = nextID
         waiting[id] = done
-        guard var data = try? JSONEncoder().encode(Request(id: id, run: command.rawValue)) else { return finish(id, .failed) }
+        guard var data = try? JSONEncoder().encode(Request(id: id, run: name, value: value)) else { return finish(id, .failed) }
         data.append(10)
         let sent = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, data.count) }
         if sent != data.count { return disconnect() }
@@ -131,6 +144,7 @@ final class MacPyeonLink: ObservableObject {
         source = nil
         fd = -1
         on = []
+        levels = [:]
         actions = []
         let lost = waiting.values
         waiting = [:]
@@ -161,11 +175,13 @@ final class MacPyeonLink: ObservableObject {
         if let names = reply.actions {
             actions = Set(names)
             on = Set(reply.on ?? [])
+            levels = reply.levels ?? [:]
             refusals = 0
             status = .connected
             onChange()
-        } else if let now = reply.on {
-            on = Set(now)
+        } else if reply.on != nil || reply.levels != nil {
+            if let now = reply.on { on = Set(now) }
+            if let now = reply.levels { levels = now }
             onChange()
         }
         if let id = reply.id {
