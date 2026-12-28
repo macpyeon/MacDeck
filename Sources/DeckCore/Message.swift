@@ -62,7 +62,7 @@ public struct DeckLayout: Codable, Equatable, Sendable {
 }
 
 public enum PressFailure: String, Codable, Error, Sendable {
-    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, failed
+    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, invalidEdit, editingOff, failed
 
     public var text: String {
         switch self {
@@ -76,6 +76,8 @@ public enum PressFailure: String, Codable, Error, Sendable {
         case .macPyeonOff: return "맥편해를 실행하고 연결을 허용해 주세요"
         case .macPyeonPermission: return "맥편해의 손쉬운 사용을 허용해 주세요"
         case .macPyeonDisabled: return "맥편해 설정에서 이 기능을 켜 주세요"
+        case .invalidEdit: return "이렇게는 바꿀 수 없어요"
+        case .editingOff: return "맥에서 ‘아이폰에서 편집 허용’을 켜 주세요"
         case .failed: return "맥에서 실행하지 못했어요"
         }
     }
@@ -103,15 +105,18 @@ public enum Message: Codable, Equatable, Sendable {
     /// active: 실행 중인 앱이나 켜진 상태의 버튼. unavailable: 지금은 쓸 수 없는 버튼(맥편해가 꺼짐).
     case state(active: Set<UUID>, unavailable: Set<UUID>?)
     case result(request: UUID, failure: PressFailure?)
+    case catalog([CatalogItem])
     // 아이폰 → 맥
     case pair(proof: Data, deviceName: String)
     case hello(deviceID: UUID, proof: Data)
     case press(request: UUID, button: UUID, revision: Int)
+    case edit(request: UUID, change: DeckEdit)
+    case requestCatalog
 }
 
 /// 길이(4바이트, 빅 엔디언) + JSON.
 public enum Wire {
-    public static let version = 1
+    public static let version = 2
     public static let maxLength = 8 * 1024 * 1024
 
     public static func encode(_ message: Message) throws -> Data {

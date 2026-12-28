@@ -33,6 +33,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             guard let button = deck.button(id) else { return done(.unknownButton) }
             ActionRunner.run(button.action, done: done)
         }
+        server.edit = { [unowned self] change in
+            Self.phoneEditing ? model.applyFromPhone(change) : .editingOff
+        }
+        server.catalog = Catalog.load
         server.onChange = { [unowned self] in serverChanged() }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -73,6 +77,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         UserDefaults.standard.set(id, forKey: "macID")
         return id
     }
+
+    private static var phoneEditing: Bool {
+        get { UserDefaults.standard.object(forKey: "phoneEditing") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "phoneEditing") }
+    }
+
+    @objc private func togglePhoneEditing() { Self.phoneEditing.toggle() }
 
     private func buttonStates() -> (active: Set<UUID>, unavailable: Set<UUID>) {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
@@ -134,6 +145,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add.target = self
         menu.addItem(add)
         menu.addItem(.separator())
+        let phone = NSMenuItem(title: "아이폰에서 편집 허용", action: #selector(togglePhoneEditing), keyEquivalent: "")
+        phone.target = self
+        phone.state = Self.phoneEditing ? .on : .off
+        menu.addItem(phone)
         let login = NSMenuItem(title: "로그인할 때 실행", action: #selector(toggleLogin), keyEquivalent: "")
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off

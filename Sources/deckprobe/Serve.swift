@@ -1,0 +1,55 @@
+import DeckCore
+import DeckLink
+import Foundation
+
+/// 실제 맥 앱 대신 쓰는 시험용 서버. 누름과 편집을 출력하고 아무것도 실행하거나 저장하지 않는다.
+func serve() -> Never {
+    func button(_ title: String, _ symbol: String, _ action: DeckAction) -> DeckButton {
+        DeckButton(title: title, symbol: symbol, action: action)
+    }
+    var deck = Deck(pages: [DeckPage(name: "업무", buttons: [
+        button("하나", "1.circle.fill", .openApp(bundleID: "a")), button("둘", "2.circle.fill", .openApp(bundleID: "b")),
+        button("셋", "3.circle.fill", .openApp(bundleID: "c")), button("마이크", "mic.fill", .macPyeon(.micMute)),
+    ])])
+    var history: [Deck] = []
+    let catalog = ["계산기", "메모", "지도"].map { CatalogItem(id: $0, group: .app, title: $0, symbol: "app.fill") }
+        + [CatalogItem(id: "창 왼쪽 절반", group: .macPyeon, title: "창 왼쪽 절반", symbol: "rectangle.lefthalf.filled")]
+    var muted = false
+
+    func log(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }
+    let server = DeckServer(macID: UUID().uuidString, devices: [])
+    server.layout = { DeckLayout(deck: deck, icon: { _ in nil }) }
+    server.buttonStates = {
+        let all = deck.pages.flatMap(\.buttons)
+        return (Set(all.filter { $0.title == "하나" || ($0.title == "마이크" && muted) }.map(\.id)), [])
+    }
+    server.perform = { id, done in
+        let title = deck.button(id)?.title ?? "?"
+        log("누름 \(title)")
+        if title == "마이크" { muted.toggle() }
+        done(nil)
+        server.broadcastState()
+    }
+    server.edit = { change in
+        if change == .undo {
+            guard let last = history.popLast() else { return .invalidEdit }
+            let revision = deck.revision
+            deck = last
+            deck.revision = revision + 1
+        } else {
+            var next = deck
+            if let failure = next.apply(change, resolve: { id in
+                catalog.first { $0.id == id }.map { button($0.title, $0.symbol, .openApp(bundleID: $0.id)) }
+            }) { return failure }
+            next.revision += 1
+            history.append(deck)
+            deck = next
+        }
+        log("편집 " + deck.pages.map { "\($0.name)[" + $0.buttons.map(\.title).joined(separator: ",") + "]" }.joined(separator: " "))
+        DispatchQueue.main.async { server.broadcastLayout() }
+        return nil
+    }
+    server.catalog = { $0(catalog) }
+    log(server.beginPairing(macName: "시험용 맥", lifetime: 600).text)
+    dispatchMain()
+}

@@ -10,9 +10,17 @@ struct MacPyeonDeckApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(session: session, client: session.client)
+                .onAppear {
+                    #if DEBUG
+                    // 카메라 없이 화면을 시험하기 위한 옵션. 배포 빌드에는 들어가지 않는다.
+                    if let code = UserDefaults.standard.string(forKey: "pair").flatMap(PairingCode.init(text:)) {
+                        session.client.pair(code, deviceName: "시험용 아이폰")
+                    }
+                    #endif
+                }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
-                    case .active: session.client.start()
+                    case .active: session.client.start() // 이미 잇는 중이면 아무 일도 하지 않는다.
                     case .background: session.client.stop()
                     default: break
                     }
@@ -27,6 +35,7 @@ final class Session: ObservableObject {
     let client: DeckClient
     @Published var notice: String?
     @Published var failedButton: UUID?
+    private var noticeID = 0
 
     private let keychain = KeychainItem<PairedMac>(service: "kr.macpyeon.MacPyeonDeck.ios", account: "mac")
     private let layoutFile = URL.applicationSupportDirectory.appending(path: "layout.json")
@@ -50,11 +59,19 @@ final class Session: ObservableObject {
             guard let failure else { return }
             self?.show(failure.text, button: button)
         }
+        client.onEditResult = { [weak self] failure in
+            if let failure { self?.show(failure == .failed ? "바꾸지 못했어요" : failure.text, button: nil) }
+        }
     }
 
     func press(_ button: UUID) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         if !client.press(button) { show("맥과 연결되지 않았어요", button: button) }
+    }
+
+    func edit(_ change: DeckEdit) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        client.edit(change)
     }
 
     func forgetMac() {
@@ -63,14 +80,16 @@ final class Session: ObservableObject {
         try? FileManager.default.removeItem(at: layoutFile)
     }
 
-    private func show(_ text: String, button: UUID) {
+    private func show(_ text: String, button: UUID?) {
         UINotificationFeedbackGenerator().notificationOccurred(.error)
         notice = text
         failedButton = button
+        noticeID += 1
+        let id = noticeID
         UIAccessibility.post(notification: .announcement, argument: text)
         Task {
             try? await Task.sleep(for: .seconds(2))
-            if failedButton == button { notice = nil; failedButton = nil }
+            if noticeID == id { notice = nil; failedButton = nil }
         }
     }
 }

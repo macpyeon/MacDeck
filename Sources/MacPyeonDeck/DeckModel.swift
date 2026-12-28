@@ -52,6 +52,20 @@ final class DeckModel: ObservableObject {
         onSave(deck)
     }
 
+    /// 아이폰에서 온 편집. 바로 저장해 결과를 곧장 돌려보낸다.
+    func applyFromPhone(_ edit: DeckEdit) -> PressFailure? {
+        if edit == .undo {
+            guard undo.canUndo else { return .invalidEdit }
+            undo.undo()
+        } else {
+            var next = deck
+            if let failure = next.apply(edit, resolve: Catalog.button) { return failure }
+            apply(next, name: "아이폰에서 편집")
+        }
+        flush()
+        return nil
+    }
+
     // MARK: 추가
 
     func add(_ button: DeckButton, before target: UUID? = nil) {
@@ -91,9 +105,7 @@ final class DeckModel: ObservableObject {
     }
 
     static func button(for url: URL) -> DeckButton {
-        let host = (url.host ?? url.absoluteString)
-        return DeckButton(title: host.hasPrefix("www.") ? String(host.dropFirst(4)) : host, symbol: "globe",
-                          action: .openURL(url))
+        DeckButton(web: url)
     }
 
     // MARK: 끌어다 놓기

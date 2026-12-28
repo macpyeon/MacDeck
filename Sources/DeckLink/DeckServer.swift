@@ -17,6 +17,9 @@ public final class DeckServer {
     public var buttonStates: () -> (active: Set<UUID>, unavailable: Set<UUID>) = { ([], []) }
     public var perform: (UUID, @escaping (PressFailure?) -> Void) -> Void = { _, done in done(.failed) }
 
+    public var edit: (DeckEdit) -> PressFailure? = { _ in .editingOff }
+    public var catalog: (@escaping ([CatalogItem]) -> Void) -> Void = { $0([]) }
+
     private final class Client {
         let channel: Channel
         let nonce = Secret.random()
@@ -195,6 +198,19 @@ public final class DeckServer {
             }
             perform(button) { [weak client] failure in
                 client?.channel.send(.result(request: request, failure: failure))
+            }
+
+        case .edit(let request, let change):
+            guard let id = client.deviceID else { return client.channel.close() }
+            guard recent[id, default: RecentRequests()].insert(request) else { return }
+            client.channel.send(.result(request: request, failure: edit(change)))
+
+        case .requestCatalog:
+            guard client.deviceID != nil else { return client.channel.close() }
+            catalog { [weak client] items in
+                // 만드는 동안 해제됐을 수 있다.
+                guard let client, client.deviceID != nil else { return }
+                client.channel.send(.catalog(items))
             }
 
         default:

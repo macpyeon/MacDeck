@@ -69,3 +69,37 @@ struct EditTests {
         #expect(WebAddress.url(from: "file:///etc") == nil)
     }
 }
+
+struct PhoneEditTests {
+    let a = DeckButton(title: "a", symbol: "star", action: .lockScreen)
+    let b = DeckButton(title: "b", symbol: "star", action: .lockScreen)
+    var home: DeckPage { DeckPage(id: UUID(uuidString: "9989EA53-EFDD-41C9-B3A0-35BB6A9F6EE2")!, name: "홈", buttons: [a, b]) }
+
+    @Test func appliesValidEdits() {
+        var deck = Deck(pages: [home])
+        let add = DeckButton(title: "앱", symbol: "app", action: .openApp(bundleID: "x"))
+        let edits: [DeckEdit] = [
+            .move(button: b.id, page: home.id, target: a.id), .rename(button: a.id, title: "  새 이름 "),
+            .recolor(button: a.id, color: "2459B3"), .add(item: "app:x", page: home.id),
+            .addWeb(address: "naver.com", page: home.id), .addFolder(name: "폴더", page: home.id), .addPage(name: "둘째"),
+        ]
+        let failures = edits.map { deck.apply($0) { $0 == "app:x" ? add : nil } }
+        #expect(failures.allSatisfy { $0 == nil })
+        #expect(deck.page(home.id)?.buttons.map(\.title) == ["b", "새 이름", "앱", "naver.com", "폴더"])
+        #expect(deck.pages.map(\.name) == ["홈", "폴더", "둘째"])
+    }
+
+    @Test func refusesUnsafeOrBrokenEdits() {
+        let original = Deck(pages: [home])
+        var deck = original
+        let edits: [DeckEdit] = [
+            .add(item: "app:not.installed", page: home.id), .add(item: "/bin/sh", page: home.id),
+            .addWeb(address: "file:///etc/passwd", page: home.id), .addWeb(address: "javascript:alert(1)", page: home.id),
+            .addWeb(address: "ssh://host", page: home.id), .rename(button: a.id, title: "  "),
+            .recolor(button: a.id, color: "zzzzzz"), .remove(button: UUID()), .removePage(page: home.id),
+        ]
+        let failures = edits.map { deck.apply($0) { _ in nil } }
+        #expect(failures.allSatisfy { $0 != nil })
+        #expect(deck == original)
+    }
+}

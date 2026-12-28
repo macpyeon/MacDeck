@@ -1,11 +1,13 @@
 // 개발용: 아이폰 대신 맥 앱에 붙어 본다.
 //   deckprobe '<QR 내용>' <누를 버튼 이름>
+//   deckprobe serve   → 저장하지 않는 시험용 버튼판을 열고 QR 내용을 출력한다(아이폰 화면 테스트용).
 // 실제 아이폰과 같은 DeckClient와 Bonjour 찾기를 쓴다.
 import DeckCore
 import DeckLink
 import Foundation
 
 let args = CommandLine.arguments
+if args.count == 2, args[1] == "serve" { serve() }
 guard args.count == 3, let code = PairingCode(text: args[1]) else {
     print("사용법: deckprobe '<QR 내용>' <버튼 이름>")
     exit(2)

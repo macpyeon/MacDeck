@@ -17,6 +17,11 @@ public final class DeckClient: ObservableObject {
     @Published public private(set) var active: Set<UUID> = []
     @Published public private(set) var unavailable: Set<UUID> = []
 
+    /// 추가할 수 있는 항목. 요청하기 전에는 nil.
+    @Published public private(set) var catalog: [CatalogItem]?
+
+    /// 편집 결과(nil이면 성공).
+    public var onEditResult: ((PressFailure?) -> Void)?
     public var onPaired: ((PairedMac) -> Void)?
     public var onLayout: ((DeckLayout) -> Void)?
     /// 버튼 번호와 결과(nil이면 성공).
@@ -32,6 +37,7 @@ public final class DeckClient: ObservableObject {
     private var attempt = 0
     private var pairingStarted = Date.distantPast
     private var pending: [UUID: UUID] = [:]
+    private var pendingEdits: Set<UUID> = []
     /// 시험할 때만 쓰는 고정 주소. 없으면 Bonjour로 찾는다.
     private let fixedEndpoint: (() -> NWEndpoint?)?
 
@@ -84,6 +90,19 @@ public final class DeckClient: ObservableObject {
         return true
     }
 
+    /// 편집은 맥에서 이루어지고, 바뀐 버튼판이 돌아온다.
+    public func edit(_ change: DeckEdit) {
+        guard phase == .connected, let channel else { onEditResult?(.failed); return }
+        let request = UUID()
+        pendingEdits.insert(request)
+        channel.send(.edit(request: request, change: change))
+    }
+
+    public func loadCatalog() {
+        guard phase == .connected else { return }
+        channel?.send(.requestCatalog)
+    }
+
     // MARK: 내부
 
     private func dropChannel() {
@@ -95,6 +114,10 @@ public final class DeckClient: ObservableObject {
         let lost = pending.values
         pending = [:]
         lost.forEach { onResult?($0, .failed) }
+        if !pendingEdits.isEmpty {
+            pendingEdits = []
+            onEditResult?(.failed)
+        }
     }
 
     private func connect() {
@@ -174,7 +197,10 @@ public final class DeckClient: ObservableObject {
             self.unavailable = unavailable ?? []
         case .result(let request, let failure):
             if let button = pending.removeValue(forKey: request) { onResult?(button, failure) }
-        case .pair, .hello, .press:
+            if pendingEdits.remove(request) != nil { onEditResult?(failure) }
+        case .catalog(let items):
+            catalog = items
+        case .pair, .hello, .press, .edit, .requestCatalog:
             break
         }
     }

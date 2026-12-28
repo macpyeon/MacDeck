@@ -138,4 +138,24 @@ import Testing
         #expect(await wait { client.layout?.revision == 4 })
         #expect(count == 0)
     }
+
+    @Test func editAndCatalogFromPhone() async {
+        let device = PairedDevice(name: "a")
+        let server = makeServer(devices: [device])
+        var edits: [DeckEdit] = []
+        server.edit = { edits.append($0); return $0 == .undo ? .invalidEdit : nil }
+        server.catalog = { $0([CatalogItem(id: "lock", group: .system, title: "잠금", symbol: "lock")]) }
+        server.start()
+        let client = makeClient(server, mac: mac(server, device))
+        var results: [PressFailure?] = []
+        client.onEditResult = { results.append($0) }
+        client.start()
+        #expect(await wait { client.phase == .connected })
+        client.loadCatalog()
+        client.edit(.remove(button: button.id))
+        client.edit(.undo)
+        #expect(await wait { results.count == 2 && client.catalog?.count == 1 })
+        #expect(edits == [.remove(button: button.id), .undo])
+        #expect(results == [nil, .invalidEdit])
+    }
 }

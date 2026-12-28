@@ -14,6 +14,18 @@ struct DeckView: View {
     @State private var page: UUID?
     /// 열어 둔 폴더들. 맥에서 지운 폴더는 건너뛴다.
     @State private var path: [UUID] = []
+    @State private var editing = false
+    @State private var selected: UUID?
+    @State private var adding = false
+    @State private var naming: Naming?
+    @State private var name = ""
+    @State private var deletingFolder: DeckLayout.Button?
+    @State private var deletingPage = false
+
+    private enum Naming { case newPage, page }
+    private var currentPage: DeckLayout.Page? {
+        openFolder ?? topPages.first { $0.id == page } ?? topPages.first
+    }
 
     private var topPages: [DeckLayout.Page] { layout.pages.filter { $0.isFolder != true } }
     private var openFolder: DeckLayout.Page? { path.last.flatMap { id in layout.pages.first { $0.id == id } } }
@@ -21,7 +33,7 @@ struct DeckView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            header
+            if editing { editBar } else { header }
             Group {
                 if let folder = openFolder {
                     VStack(spacing: 0) {
@@ -51,10 +63,38 @@ struct DeckView: View {
         .background(Color.black.ignoresSafeArea())
         .onAppear { UIApplication.shared.isIdleTimerDisabled = keepAwake }
         .onChange(of: keepAwake) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
-        .onChange(of: layout) { _, new in
+        .onChange(of: layout) { old, new in
             let ids = Set(new.pages.map(\.id))
             path.removeAll { !ids.contains($0) }
             if let page, !ids.contains(page) { self.page = topPages.first?.id }
+            // 방금 만든 페이지로 옮겨 간다.
+            if naming == nil, editing, let made = new.pages.last(where: { p in
+                p.isFolder != true && !old.pages.contains { $0.id == p.id }
+            }) { path = []; page = made.id }
+        }
+        .onChange(of: connected) { _, on in if !on { editing = false; adding = false; selected = nil } }
+        .sheet(isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
+            if let button = layout.pages.flatMap(\.buttons).first(where: { $0.id == selected }) {
+                ButtonEditor(button: button, layout: layout, edit: session.edit) { path.append($0) }
+            }
+        }
+        .sheet(isPresented: $adding) {
+            if let page = currentPage { AddSheet(client: client, page: page.id, edit: session.edit) }
+        }
+        .alert(naming == .newPage ? "새 페이지" : "페이지 이름", isPresented: Binding(
+            get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+            TextField("이름", text: $name)
+            Button("취소", role: .cancel) {}
+            Button("확인", action: submitName).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .alert("폴더 안의 버튼도 모두 삭제돼요", isPresented: Binding(
+            get: { deletingFolder != nil }, set: { if !$0 { deletingFolder = nil } }), presenting: deletingFolder) { folder in
+            Button("취소", role: .cancel) {}
+            Button("삭제", role: .destructive) { session.edit(.remove(button: folder.id)) }
+        }
+        .alert("이 페이지와 안의 버튼을 모두 삭제할까요?", isPresented: $deletingPage) {
+            Button("취소", role: .cancel) {}
+            Button("삭제", role: .destructive) { if let id = currentPage?.id { session.edit(.removePage(page: id)) } }
         }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .confirmationDialog("이 맥의 등록을 지울까요?", isPresented: $confirmForget, titleVisibility: .visible) {
@@ -69,19 +109,63 @@ struct DeckView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: height == .compact ? 5 : 3),
                       spacing: 14) {
                 ForEach(page.buttons) { button in
-                    DeckKey(button: button, active: client.active.contains(button.id),
+                    if editing {
+                        EditableKey(button: button, select: { selected = button.id }, remove: { remove(button) }) {
+                            session.edit(.move(button: $0, page: page.id, target: button.id))
+                        }
+                    } else {
+                        DeckKey(button: button, active: client.active.contains(button.id),
                             dimmed: client.unavailable.contains(button.id),
                             failed: session.failedButton == button.id) {
-                        if let folder = button.opens { path.append(folder) } else { session.press(button.id) }
+                            if let folder = button.opens { path.append(folder) } else { session.press(button.id) }
+                        }
                     }
+                }
+                if editing {
+                    AddKey(add: { adding = true }) { session.edit(.move(button: $0, page: page.id, target: nil)) }
                 }
             }
             .padding(16)
-            if page.buttons.isEmpty {
-                Text("맥의 ‘버튼판 편집’에서 버튼을 추가해 주세요").foregroundStyle(.secondary).padding(.top, 60)
+            if page.buttons.isEmpty && !editing {
+                Text("위의 연필 버튼을 눌러 버튼을 추가해 주세요").foregroundStyle(.secondary).padding(.top, 60)
             }
         }
         .accessibilityLabel(page.name)
+    }
+
+    private func remove(_ button: DeckLayout.Button) {
+        // 폴더는 안의 버튼까지 사라지므로 한 번 묻는다. 나머지는 되돌리기로 살릴 수 있다.
+        if button.opens != nil { deletingFolder = button } else { session.edit(.remove(button: button.id)) }
+    }
+
+    private func submitName() {
+        switch naming {
+        case .newPage: session.edit(.addPage(name: name))
+        case .page: if let id = currentPage?.id { session.edit(.renamePage(page: id, name: name)) }
+        case nil: break
+        }
+    }
+
+    private var editBar: some View {
+        HStack(spacing: 4) {
+            Button { session.edit(.undo) } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("마지막 변경 되돌리기")
+            Menu {
+                Button("새 페이지", systemImage: "plus.square") { name = ""; naming = .newPage }
+                if openFolder == nil {
+                    Button("페이지 이름 바꾸기", systemImage: "pencil") { name = currentPage?.name ?? ""; naming = .page }
+                    Button("이 페이지 삭제", systemImage: "trash", role: .destructive) { deletingPage = true }
+                        .disabled(topPages.count < 2)
+                }
+            } label: {
+                Label(currentPage?.name ?? "", systemImage: "square.grid.3x2").lineLimit(1).frame(minHeight: 44)
+            }
+            Spacer()
+            Button("완료") { editing = false }.font(.headline).frame(minHeight: 44)
+        }
+        .padding(.horizontal, 16)
     }
 
     private var header: some View {
@@ -93,6 +177,11 @@ struct DeckView: View {
                 if !connected { Text(status).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
+            Button { editing = true } label: {
+                Image(systemName: "pencil").font(.title3).frame(width: 44, height: 44)
+            }
+            .disabled(!connected)
+            .accessibilityLabel("버튼판 편집")
             Menu {
                 Toggle("화면 켜 두기", isOn: $keepAwake)
                 Button("QR 다시 찍기", systemImage: "qrcode.viewfinder", action: rescan)
@@ -116,12 +205,13 @@ struct DeckKey: View {
     let active: Bool
     let dimmed: Bool
     let failed: Bool
+    var editing = false
     let press: () -> Void
 
     @State private var holding = false
 
     var body: some View {
-        if button.hold == true {
+        if button.hold == true && !editing {
             // 0.6초 동안 테두리가 차오르면 실행한다.
             face(pressed: holding)
                 .overlay {
@@ -141,13 +231,13 @@ struct DeckKey: View {
                 .buttonStyle(KeyStyle())
                 .accessibilityLabel(button.title)
                 .accessibilityValue(spoken)
-                .accessibilityHint(button.opens == nil ? "" : "폴더 열기")
+                .accessibilityHint(editing ? "이름과 색 바꾸기" : button.opens == nil ? "" : "폴더 열기")
         }
     }
 
     /// 맥에서 상태를 받은 동안에만 보여 준다.
     private var state: String? {
-        guard !dimmed, let labels = button.stateLabels, labels.count == 2 else { return nil }
+        guard !dimmed, !editing, let labels = button.stateLabels, labels.count == 2 else { return nil }
         return labels[active ? 1 : 0]
     }
     private var alerting: Bool { active && button.alertWhenOn == true }
@@ -194,12 +284,5 @@ private struct KeyStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.93 : 1)
             .brightness(configuration.isPressed ? 0.12 : 0)
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
-    }
-}
-
-private extension Color {
-    init?(hex: String?) {
-        guard let hex, hex.count == 6, let v = UInt32(hex, radix: 16) else { return nil }
-        self.init(red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255)
     }
 }
