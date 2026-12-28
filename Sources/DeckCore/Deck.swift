@@ -88,7 +88,7 @@ public enum DeckAction: Codable, Hashable, Sendable {
     /// 키 입력을 보내야 해서 손쉬운 사용 권한이 필요한 동작.
     public var needsAccessibility: Bool {
         switch self {
-        case .hotkey, .text, .media, .lockScreen: return true
+        case .hotkey, .text: return true
         default: return false
         }
     }

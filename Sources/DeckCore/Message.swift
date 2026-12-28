@@ -75,7 +75,7 @@ public struct DeckLayout: Codable, Equatable, Sendable {
 }
 
 public enum PressFailure: String, Codable, Error, Sendable {
-    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, invalidEdit, slotsFull, slotLocked, editingOff, failed
+    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, invalidEdit, slotsFull, slotLocked, editingOff, volumeFixed, failed
 
     public var text: String {
         switch self {
@@ -84,7 +84,7 @@ public enum PressFailure: String, Codable, Error, Sendable {
         case .unknownButton: return "없어진 버튼이에요"
         case .appNotFound: return "맥에 이 앱이 없어요"
         case .fileNotFound: return "맥에서 파일을 찾을 수 없어요"
-        case .needsPermission: return "맥에서 맥편해덱의 손쉬운 사용을 허용해 주세요"
+        case .needsPermission: return "맥에 뜬 창에서 손쉬운 사용을 허용해 주세요"
         case .notConfigured: return "맥에서 이 버튼의 내용을 먼저 정해 주세요"
         case .macPyeonOff: return "맥편해를 실행하고 연결을 허용해 주세요"
         case .macPyeonPermission: return "맥편해의 손쉬운 사용을 허용해 주세요"
@@ -93,6 +93,7 @@ public enum PressFailure: String, Codable, Error, Sendable {
         case .slotsFull: return "빈 칸이 없어요"
         case .slotLocked: return "구독하면 쓸 수 있는 칸이에요"
         case .editingOff: return "맥에서 ‘아이폰에서 편집 허용’을 켜 주세요"
+        case .volumeFixed: return "이 스피커는 맥에서 소리를 조절할 수 없어요"
         case .failed: return "맥에서 실행하지 못했어요"
         }
     }

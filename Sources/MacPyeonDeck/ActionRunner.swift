@@ -3,11 +3,16 @@ import DeckCore
 
 enum ActionRunner {
     typealias Done = (PressFailure?) -> Void
+    /// 권한이 없어 실행하지 못했을 때 맥에 설정 창을 띄운다.
+    static var onNeedsPermission: () -> Void = {}
 
     static func run(_ action: DeckAction, done: @escaping Done) {
         if isScreenLocked { return done(.macLocked) }
         guard action.isConfigured else { return done(.notConfigured) }
-        if action.needsAccessibility && !AXIsProcessTrusted() { return done(.needsPermission) }
+        if action.needsAccessibility && !AXIsProcessTrusted() {
+            onNeedsPermission()
+            return done(.needsPermission)
+        }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
 
@@ -42,9 +47,12 @@ enum ActionRunner {
             KeySender.paste(text)
             done(nil)
         case .media(let key):
+            // 권한이 있으면 키보드의 키처럼 보내 화면에 음량 표시도 뜨게 한다.
+            guard AXIsProcessTrusted() else { return done(DirectControl.run(key)) }
             KeySender.post(key)
             done(nil)
         case .lockScreen:
+            guard AXIsProcessTrusted() else { return done(DirectControl.lockScreen()) }
             KeySender.post(12, flags: [.maskControl, .maskCommand]) // ⌃⌘Q
             done(nil)
         case .shortcut(let name):

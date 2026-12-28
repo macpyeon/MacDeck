@@ -21,6 +21,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // 아이폰 없이 맥편해 동작 하나를 시험하는 개발용 옵션. 배포 빌드에는 들어가지 않는다.
         if let i = CommandLine.arguments.firstIndex(of: "--macpyeon") { return Self.tryMacPyeon(Array(CommandLine.arguments[(i + 1)...])) }
         #endif
+        #if DEBUG
+        if let i = CommandLine.arguments.firstIndex(of: "--media"), let key = MediaKey(rawValue: CommandLine.arguments[i + 1]) {
+            print(DirectControl.run(key)?.rawValue ?? "성공")
+            exit(0)
+        }
+        #endif
         model = DeckModel(deck: DeckStore.load())
         model.onSave = { [unowned self] deck in
             cachedLayout = DeckLayout(deck: deck, slots: model.slots, icon: Icons.png)
@@ -70,7 +76,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return
         }
         #endif
+        ActionRunner.onNeedsPermission = { [unowned self] in showSetup() }
         if server.devices.isEmpty { showPairing() }
+        else if !UserDefaults.standard.bool(forKey: "setupShown") { showSetup() }
     }
 
     #if DEBUG
@@ -129,7 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         updateIcon()
         guard pairingWindow?.isVisible == true, case .code = pairing.step, server.pairingCode == nil else { return }
         let added = server.devices.first { !devicesBeforePairing.contains($0.id) }
-        pairing.step = added.map { .connected($0.name) } ?? .expired
+        UserDefaults.standard.set(true, forKey: "setupShown")
+        pairing.step = added.map { .setup($0.name) } ?? .expired
     }
 
     private func updateIcon() {
@@ -167,6 +176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let add = NSMenuItem(title: "아이폰 연결하기…", action: #selector(showPairing), keyEquivalent: "")
         add.target = self
         menu.addItem(add)
+        let setup = NSMenuItem(title: "설정 확인…", action: #selector(showSetup), keyEquivalent: "")
+        setup.target = self
+        menu.addItem(setup)
         menu.addItem(.separator())
         let phone = NSMenuItem(title: "아이폰에서 편집 허용", action: #selector(togglePhoneEditing), keyEquivalent: "")
         phone.target = self
@@ -272,17 +284,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     // MARK: 연결 창
 
     @objc private func showPairing() {
+        newCode()
+        openPairingWindow()
+    }
+
+    @objc private func showSetup() {
+        UserDefaults.standard.set(true, forKey: "setupShown")
+        if pairingWindow?.isVisible == true, case .code = pairing.step { return } // QR을 찍는 중이면 그대로 둔다.
+        pairing.step = .setup(nil)
+        openPairingWindow()
+    }
+
+    private func openPairingWindow() {
         if pairingWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: PairingView(model: pairing)))
-            window.title = "아이폰 연결하기"
+            window.title = "맥편해덱 연결"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.center()
             pairingWindow = window
             pairing.renew = { [unowned self] in newCode() }
+            pairing.close = { [unowned self] in pairingWindow?.close() }
         }
-        newCode()
         NSApp.activate(ignoringOtherApps: true)
         pairingWindow?.makeKeyAndOrderFront(nil)
     }
