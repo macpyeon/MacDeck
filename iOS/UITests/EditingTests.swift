@@ -26,25 +26,38 @@ final class EditingTests: XCTestCase {
         expect("음소거 표시") { self.key("마이크").value as? String == "마이크 꺼짐" }
         shot("1-버튼판")
 
-        // 편집 시작: 자리 옮기기
-        app.buttons["버튼판 편집"].tap()
-        XCTAssertTrue(app.buttons["하나 삭제"].waitForExistence(timeout: 3))
-        shot("2-편집")
+        // 꾹 눌렀다 떼기만 하면 실행되지 않는다
+        key("마이크").press(forDuration: 1.0)
+        sleep(1)
+        XCTAssertEqual(key("마이크").value as? String, "마이크 꺼짐")
+
+        // 편집을 누르지 않아도 옮기고 추가할 수 있다. 삭제는 보이지 않는다.
+        XCTAssertFalse(app.buttons["하나 삭제"].exists)
         key("셋").press(forDuration: 1.0, thenDragTo: key("하나"), withVelocity: .slow, thenHoldForDuration: 0.6)
         expect("셋이 맨 앞으로") { self.key("셋").frame.minX < self.key("하나").frame.minX }
 
-        // 삭제와 되돌리기
-        app.buttons["둘 삭제"].tap()
-        expect("둘 삭제") { !self.key("둘").exists }
-        app.buttons["마지막 변경 되돌리기"].tap()
-        expect("둘 복구") { self.key("둘").exists }
-
-        // 앱 추가
         app.buttons["버튼 추가"].tap()
         XCTAssertTrue(app.staticTexts["계산기"].waitForExistence(timeout: 5))
         shot("3-추가")
         app.staticTexts["계산기"].tap()
-        expect("계산기 추가") { self.app.buttons["계산기 삭제"].exists }
+        expect("계산기 추가") { self.key("계산기").exists }
+
+        // 5칸을 다 쓰면 추가 대신 안내
+        XCTAssertTrue(app.buttons["칸 늘리기"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["버튼 추가"].exists)
+        app.buttons["칸 늘리기"].tap()
+        XCTAssertTrue(app.staticTexts["무료 5칸을 모두 썼어요"].waitForExistence(timeout: 3))
+        shot("3-칸 안내")
+        app.buttons["확인"].tap()
+
+        // 편집: 삭제와 되돌리기
+        app.buttons["버튼판 편집"].tap()
+        XCTAssertTrue(app.buttons["하나 삭제"].waitForExistence(timeout: 3))
+        shot("2-편집")
+        app.buttons["둘 삭제"].tap()
+        expect("둘 삭제") { !self.key("둘").exists }
+        app.buttons["마지막 변경 되돌리기"].tap()
+        expect("둘 복구") { self.key("둘").exists }
 
         // 이름과 색
         key("계산기").tap()
@@ -56,6 +69,12 @@ final class EditingTests: XCTestCase {
         shot("4-바꾸기")
         app.navigationBars.buttons["완료"].tap()
         expect("이름 바꾸기") { self.app.buttons["계산기2 삭제"].exists }
+
+        // 폴더와 그 안의 버튼을 넣을 두 칸 비우기
+        app.buttons["하나 삭제"].tap()
+        expect("하나 삭제") { !self.key("하나").exists }
+        app.buttons["둘 삭제"].tap()
+        expect("둘 삭제") { !self.key("둘").exists }
 
         // 새 페이지
         app.buttons["업무"].firstMatch.tap()

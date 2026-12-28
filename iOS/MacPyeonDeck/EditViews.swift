@@ -2,38 +2,48 @@ import DeckCore
 import DeckLink
 import SwiftUI
 
-/// 편집 중인 버튼 하나. 누르면 바꾸기 화면, 길게 눌러 끌면 자리 옮기기, 왼쪽 위 −로 삭제.
-struct EditableKey: View {
-    let button: DeckLayout.Button
-    let select: () -> Void
+/// 버튼판의 버튼 하나. 길게 눌러 끌면 언제나 자리를 옮긴다.
+/// 편집 중에는 누르면 바꾸기 화면이 열리고, 왼쪽 위 −로 삭제한다.
+struct KeyCell: View {
+    let key: DeckKey
     let remove: () -> Void
     let drop: (UUID) -> Void
     @State private var targeted = false
 
+    private var button: DeckLayout.Button { key.button }
+
     var body: some View {
-        DeckKey(button: button, active: false, dimmed: false, failed: false, editing: true, press: select)
+        movable
             .overlay {
                 if targeted { RoundedRectangle(cornerRadius: 18).strokeBorder(.tint, lineWidth: 3) }
             }
-            .draggable(button.id.uuidString)
             .dropDestination(for: String.self) { items, _ in
                 guard let id = items.first.flatMap(UUID.init(uuidString:)), id != button.id else { return false }
                 drop(id)
                 return true
             } isTargeted: { targeted = $0 }
             .overlay(alignment: .topLeading) {
-                Button(action: remove) {
-                    Image(systemName: "minus.circle.fill").font(.title2)
-                        .symbolRenderingMode(.palette).foregroundStyle(.white, .red)
-                        .frame(width: 44, height: 44)
+                if key.editing {
+                    Button(action: remove) {
+                        Image(systemName: "minus.circle.fill").font(.title2)
+                            .symbolRenderingMode(.palette).foregroundStyle(.white, .red)
+                            .frame(width: 44, height: 44)
+                    }
+                    .offset(x: -12, y: -12)
+                    .accessibilityLabel("\(button.title) 삭제")
                 }
-                .offset(x: -12, y: -12)
-                .accessibilityLabel("\(button.title) 삭제")
             }
+    }
+
+    /// '길게 눌러 실행' 버튼은 꾹 누르기가 실행이라, 편집 중에만 옮긴다.
+    @ViewBuilder private var movable: some View {
+        if button.hold == true && !key.editing { key } else { key.draggable(button.id.uuidString) }
     }
 }
 
+/// 맨 뒤에 늘 있는 추가 칸. 칸을 다 쓰면 자물쇠로 바뀐다.
 struct AddKey: View {
+    let layout: DeckLayout
     let add: () -> Void
     let drop: (UUID) -> Void
     @State private var targeted = false
@@ -41,8 +51,11 @@ struct AddKey: View {
     var body: some View {
         Button(action: add) {
             VStack(spacing: 8) {
-                Image(systemName: "plus").font(.title)
-                Text("추가").font(.footnote.weight(.medium))
+                Image(systemName: layout.isFull ? "lock.fill" : "plus").font(.title)
+                Text(layout.isFull ? "칸 늘리기" : "추가").font(.footnote.weight(.medium))
+                if let slots = layout.slots {
+                    Text("\(layout.buttonCount)/\(slots)").font(.caption2).foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 112)
             .background {
@@ -58,7 +71,30 @@ struct AddKey: View {
             drop(id)
             return true
         } isTargeted: { targeted = $0 }
-        .accessibilityLabel("버튼 추가")
+        .accessibilityLabel(layout.isFull ? "칸 늘리기" : "버튼 추가")
+        .accessibilityValue(layout.slots.map { "\($0)칸 중 \(layout.buttonCount)칸 사용 중" } ?? "")
+    }
+}
+
+/// 칸을 다 썼을 때의 안내. 결제를 넣으면 구매 버튼이 들어갈 자리.
+struct SlotsSheet: View {
+    let layout: DeckLayout
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let slots = layout.slots ?? 0
+        VStack(spacing: 14) {
+            Image(systemName: "square.grid.3x2.fill").font(.system(size: 44)).foregroundStyle(.tint)
+            Text("무료 \(slots)칸을 모두 썼어요").font(.title2.bold())
+            Text(layout.buttonCount > slots
+                 ? "지금 있는 버튼 \(layout.buttonCount)개는 그대로 쓸 수 있어요. 새로 추가하려면 \(slots)개보다 적어야 해요."
+                 : "연필 버튼을 눌러 안 쓰는 버튼을 지우면 새로 추가할 수 있어요.")
+            Text("칸 늘리기는 준비 중이에요.").foregroundStyle(.secondary)
+            Button("확인") { dismiss() }.buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 8)
+        }
+        .multilineTextAlignment(.center)
+        .padding(28)
+        .presentationDetents([.medium, .large])
     }
 }
 

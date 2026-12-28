@@ -40,13 +40,19 @@ extension Deck {
     static let maxPages = 60
 
     /// 아이폰에서 온 편집을 적용한다. 잘못된 요청이면 아무것도 바꾸지 않고 이유를 돌려준다.
-    /// - Parameter resolve: 목록 번호를 실제 버튼으로 바꾼다. 목록에 없으면 nil.
-    public mutating func apply(_ edit: DeckEdit, resolve: (String) -> DeckButton?) -> PressFailure? {
+    /// - Parameters:
+    ///   - slots: 쓸 수 있는 칸 수. 이미 넘었어도 있는 버튼은 그대로 두고 추가만 막는다.
+    ///   - resolve: 목록 번호를 실제 버튼으로 바꾼다. 목록에 없으면 nil.
+    public mutating func apply(_ edit: DeckEdit, slots: Int, resolve: (String) -> DeckButton?) -> PressFailure? {
         func clean(_ text: String) -> String? {
             let text = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
             return text.isEmpty ? nil : text
         }
-        let isFull = pages.reduce(0) { $0 + $1.buttons.count } >= Self.maxButtons
+        switch edit {
+        case .add, .addWeb, .addFolder:
+            if buttonCount >= min(slots, Self.maxButtons) { return .slotsFull }
+        default: break
+        }
 
         switch edit {
         case .move(let id, let page, let target):
@@ -66,14 +72,14 @@ extension Deck {
             button.color = color
             update(button)
         case .add(let item, let page):
-            guard !isFull, self.page(page) != nil, let button = resolve(item) else { return .invalidEdit }
+            guard self.page(page) != nil, let button = resolve(item) else { return .invalidEdit }
             insert(button, in: page)
         case .addWeb(let address, let page):
-            guard !isFull, self.page(page) != nil, address.utf8.count <= 2048, let url = WebAddress.url(from: address),
+            guard self.page(page) != nil, address.utf8.count <= 2048, let url = WebAddress.url(from: address),
                   ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return .invalidEdit }
             insert(DeckButton(web: url), in: page)
         case .addFolder(let name, let page):
-            guard !isFull, pages.count < Self.maxPages, self.page(page) != nil, let name = clean(name) else { return .invalidEdit }
+            guard pages.count < Self.maxPages, self.page(page) != nil, let name = clean(name) else { return .invalidEdit }
             _ = insertFolder(name: name, in: page)
         case .addPage(let name):
             guard pages.count < Self.maxPages, let name = clean(name) else { return .invalidEdit }

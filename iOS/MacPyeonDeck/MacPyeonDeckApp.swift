@@ -10,17 +10,17 @@ struct MacPyeonDeckApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(session: session, client: session.client)
-                .onAppear {
-                    #if DEBUG
-                    // 카메라 없이 화면을 시험하기 위한 옵션. 배포 빌드에는 들어가지 않는다.
-                    if let code = UserDefaults.standard.string(forKey: "pair").flatMap(PairingCode.init(text:)) {
-                        session.client.pair(code, deviceName: "시험용 아이폰")
-                    }
-                    #endif
-                }
-                .onChange(of: scenePhase) { _, phase in
+                .onChange(of: scenePhase, initial: true) { _, phase in
                     switch phase {
-                    case .active: session.client.start() // 이미 잇는 중이면 아무 일도 하지 않는다.
+                    case .active:
+                        #if DEBUG
+                        // 카메라 없이 화면을 시험하기 위한 옵션. 배포 빌드에는 들어가지 않는다.
+                        if session.client.mac == nil,
+                           let code = UserDefaults.standard.string(forKey: "pair").flatMap(PairingCode.init(text:)) {
+                            session.client.pair(code, deviceName: "시험용 아이폰")
+                        }
+                        #endif
+                        session.client.start() // 이미 잇는 중이면 아무 일도 하지 않는다.
                     case .background: session.client.stop()
                     default: break
                     }

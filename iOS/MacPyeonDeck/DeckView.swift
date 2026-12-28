@@ -17,6 +17,7 @@ struct DeckView: View {
     @State private var editing = false
     @State private var selected: UUID?
     @State private var adding = false
+    @State private var showingSlots = false
     @State private var naming: Naming?
     @State private var name = ""
     @State private var deletingFolder: DeckLayout.Button?
@@ -81,6 +82,7 @@ struct DeckView: View {
         .sheet(isPresented: $adding) {
             if let page = currentPage { AddSheet(client: client, page: page.id, edit: session.edit) }
         }
+        .sheet(isPresented: $showingSlots) { SlotsSheet(layout: layout) }
         .alert(naming == .newPage ? "새 페이지" : "페이지 이름", isPresented: Binding(
             get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("이름", text: $name)
@@ -109,28 +111,28 @@ struct DeckView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: height == .compact ? 5 : 3),
                       spacing: 14) {
                 ForEach(page.buttons) { button in
-                    if editing {
-                        EditableKey(button: button, select: { selected = button.id }, remove: { remove(button) }) {
-                            session.edit(.move(button: $0, page: page.id, target: button.id))
-                        }
-                    } else {
-                        DeckKey(button: button, active: client.active.contains(button.id),
-                            dimmed: client.unavailable.contains(button.id),
-                            failed: session.failedButton == button.id) {
-                            if let folder = button.opens { path.append(folder) } else { session.press(button.id) }
-                        }
+                    KeyCell(key: key(button), remove: { remove(button) }) {
+                        session.edit(.move(button: $0, page: page.id, target: button.id))
                     }
                 }
-                if editing {
-                    AddKey(add: { adding = true }) { session.edit(.move(button: $0, page: page.id, target: nil)) }
+                AddKey(layout: layout, add: { if layout.isFull { showingSlots = true } else { adding = true } }) {
+                    session.edit(.move(button: $0, page: page.id, target: nil))
                 }
+                .disabled(!connected)
             }
             .padding(16)
-            if page.buttons.isEmpty && !editing {
-                Text("위의 연필 버튼을 눌러 버튼을 추가해 주세요").foregroundStyle(.secondary).padding(.top, 60)
-            }
         }
         .accessibilityLabel(page.name)
+    }
+
+    private func key(_ button: DeckLayout.Button) -> DeckKey {
+        DeckKey(button: button, active: !editing && client.active.contains(button.id),
+                dimmed: !editing && client.unavailable.contains(button.id),
+                failed: session.failedButton == button.id, editing: editing) {
+            if editing { selected = button.id }
+            else if let folder = button.opens { path.append(folder) }
+            else { session.press(button.id) }
+        }
     }
 
     private func remove(_ button: DeckLayout.Button) {

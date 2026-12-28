@@ -7,7 +7,15 @@ final class DeckModel: ObservableObject {
     @Published private(set) var deck: Deck
     @Published var pageID: UUID
     @Published var selection: UUID?
+    /// 칸이 모자라 추가하지 못했다.
+    @Published var slotsFull = false
     let undo = UndoManager()
+    /// 쓸 수 있는 칸 수(nil이면 제한 없음). 연결된 아이폰도 이 값을 따른다. 결제를 넣을 자리.
+    #if UNLIMITED
+    let slots: Int? = nil
+    #else
+    let slots: Int? = Deck.freeSlots
+    #endif
     /// 저장한 뒤 불린다(잇따른 변경은 묶어서 한 번).
     var onSave: (Deck) -> Void = { _ in }
     private var saveWork: DispatchWorkItem?
@@ -23,6 +31,11 @@ final class DeckModel: ObservableObject {
     func edit(_ name: String, _ change: (inout Deck) -> Void) {
         var next = deck
         change(&next)
+        // 이미 넘은 버튼판도 옮기기와 삭제는 된다. 늘어나는 것만 막는다.
+        if let slots, next.buttonCount > max(slots, deck.buttonCount) {
+            slotsFull = true
+            return
+        }
         apply(next, name: name)
     }
 
@@ -59,7 +72,7 @@ final class DeckModel: ObservableObject {
             undo.undo()
         } else {
             var next = deck
-            if let failure = next.apply(edit, resolve: Catalog.button) { return failure }
+            if let failure = next.apply(edit, slots: slots ?? .max, resolve: Catalog.button) { return failure }
             apply(next, name: "아이폰에서 편집")
         }
         flush()
@@ -71,14 +84,14 @@ final class DeckModel: ObservableObject {
     func add(_ button: DeckButton, before target: UUID? = nil) {
         let index = target.flatMap { t in page?.buttons.firstIndex { $0.id == t } }
         edit("버튼 추가") { $0.insert(button, in: pageID, at: index) }
-        selection = button.id
+        if deck.button(button.id) != nil { selection = button.id }
     }
 
     func addFolder(before target: UUID? = nil) {
         let index = target.flatMap { t in page?.buttons.firstIndex { $0.id == t } }
         var made: DeckButton?
         edit("폴더 추가") { made = $0.insertFolder(name: "새 폴더", in: pageID, at: index) }
-        selection = made?.id
+        if let made, deck.button(made.id) != nil { selection = made.id }
     }
 
     func addPage() {
@@ -149,6 +162,6 @@ final class DeckModel: ObservableObject {
         let button = url.isFileURL ? Self.button(forFile: url) : Self.button(for: url)
         let index = target.flatMap { t in deck.page(page)?.buttons.firstIndex { $0.id == t } }
         edit("버튼 추가") { $0.insert(button, in: page, at: index) }
-        if page == pageID { selection = button.id }
+        if page == pageID, deck.button(button.id) != nil { selection = button.id }
     }
 }

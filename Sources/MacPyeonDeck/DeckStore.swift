@@ -39,7 +39,7 @@ enum DeckStore {
         }
     }
 
-    /// 첫 버튼판. 이 맥에 있는 앱만 넣는다.
+    /// 첫 버튼판. 이 맥에 있는 앱만, 직접 추가해 볼 칸을 남기고 넣는다.
     private static func starter() -> Deck {
         let apps: [(String, String, String)] = [
             ("Safari", "safari", "com.apple.Safari"),
@@ -52,9 +52,10 @@ enum DeckStore {
             ("Finder", "folder", "com.apple.finder"),
             ("터미널", "terminal", "com.apple.Terminal"),
         ]
-        let buttons = apps
+        let buttons = Array(apps
             .filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.2) != nil }
             .map { DeckButton(title: $0.0, symbol: $0.1, action: .openApp(bundleID: $0.2)) }
+            .prefix(3))
         return Deck(pages: [DeckPage(name: "기본", buttons: buttons)])
     }
 }

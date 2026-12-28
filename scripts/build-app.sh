@@ -1,10 +1,13 @@
 #!/bin/zsh
 # 맥 앱을 build/MacPyeonDeck.app 으로 묶는다.  CONFIG=debug ./scripts/build-app.sh → 개발용
+# UNLIMITED=1 이면 5칸 제한 없이 빌드한다. 배포판에는 쓰지 않는다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CONFIG=${CONFIG:-release}
 APP=build/MacPyeonDeck.app
-swift build -c "$CONFIG" --product MacPyeonDeck
+FLAGS=()
+[[ "${UNLIMITED:-0}" == 1 ]] && FLAGS=(-Xswiftc -DUNLIMITED)
+swift build -c "$CONFIG" "${FLAGS[@]}" --product MacPyeonDeck
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$(swift build -c "$CONFIG" --show-bin-path)/MacPyeonDeck" "$APP/Contents/MacOS/"

@@ -18,9 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model = DeckModel(deck: DeckStore.load())
-        cachedLayout = DeckLayout(deck: deck, icon: Icons.png)
+        cachedLayout = DeckLayout(deck: deck, slots: model.slots, icon: Icons.png)
         model.onSave = { [unowned self] deck in
-            cachedLayout = DeckLayout(deck: deck, icon: Icons.png)
+            cachedLayout = DeckLayout(deck: deck, slots: model.slots, icon: Icons.png)
             server.broadcastLayout()
         }
         NSApp.mainMenu = Self.mainMenu()

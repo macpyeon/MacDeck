@@ -18,7 +18,7 @@ func serve() -> Never {
 
     func log(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }
     let server = DeckServer(macID: UUID().uuidString, devices: [])
-    server.layout = { DeckLayout(deck: deck, icon: { _ in nil }) }
+    server.layout = { DeckLayout(deck: deck, slots: Deck.freeSlots, icon: { _ in nil }) }
     server.buttonStates = {
         let all = deck.pages.flatMap(\.buttons)
         return (Set(all.filter { $0.title == "하나" || ($0.title == "마이크" && muted) }.map(\.id)), [])
@@ -38,7 +38,7 @@ func serve() -> Never {
             deck.revision = revision + 1
         } else {
             var next = deck
-            if let failure = next.apply(change, resolve: { id in
+            if let failure = next.apply(change, slots: Deck.freeSlots, resolve: { id in
                 catalog.first { $0.id == id }.map { button($0.title, $0.symbol, .openApp(bundleID: $0.id)) }
             }) { return failure }
             next.revision += 1

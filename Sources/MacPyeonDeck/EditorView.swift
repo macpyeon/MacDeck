@@ -32,6 +32,9 @@ struct EditorView: View {
             .frame(width: 280)
         }
         .frame(minHeight: 560)
+        .alert("빈 칸이 없어요", isPresented: $model.slotsFull) {} message: {
+            Text("무료로는 버튼 \(model.slots ?? 0)개까지 쓸 수 있어요. 안 쓰는 버튼을 지우면 새로 추가할 수 있어요.")
+        }
     }
 }
 
@@ -228,7 +231,12 @@ private struct LibraryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("버튼 추가").font(.headline)
+            HStack {
+                Text("버튼 추가").font(.headline)
+                if let slots = model.slots {
+                    Text("\(model.deck.buttonCount)/\(slots)칸 사용 중").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 98), spacing: 8)], spacing: 8) {
                 item("앱", "app.badge") { picker = .app }
                 item("웹사이트", "globe") { picker = .web }

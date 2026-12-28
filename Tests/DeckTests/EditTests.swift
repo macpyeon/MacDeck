@@ -83,7 +83,7 @@ struct PhoneEditTests {
             .recolor(button: a.id, color: "2459B3"), .add(item: "app:x", page: home.id),
             .addWeb(address: "naver.com", page: home.id), .addFolder(name: "폴더", page: home.id), .addPage(name: "둘째"),
         ]
-        let failures = edits.map { deck.apply($0) { $0 == "app:x" ? add : nil } }
+        let failures = edits.map { deck.apply($0, slots: 100) { $0 == "app:x" ? add : nil } }
         #expect(failures.allSatisfy { $0 == nil })
         #expect(deck.page(home.id)?.buttons.map(\.title) == ["b", "새 이름", "앱", "naver.com", "폴더"])
         #expect(deck.pages.map(\.name) == ["홈", "폴더", "둘째"])
@@ -98,8 +98,23 @@ struct PhoneEditTests {
             .addWeb(address: "ssh://host", page: home.id), .rename(button: a.id, title: "  "),
             .recolor(button: a.id, color: "zzzzzz"), .remove(button: UUID()), .removePage(page: home.id),
         ]
-        let failures = edits.map { deck.apply($0) { _ in nil } }
+        let failures = edits.map { deck.apply($0, slots: 100) { _ in nil } }
         #expect(failures.allSatisfy { $0 != nil })
         #expect(deck == original)
+    }
+
+    @Test func 칸이_차면_추가만_막는다() {
+        let page = DeckPage(name: "p", buttons: (0..<5).map { DeckButton(title: "\($0)", symbol: "a", action: .lockScreen) })
+        var deck = Deck(pages: [page])
+        let new = DeckButton(title: "새", symbol: "a", action: .lockScreen)
+        for edit in [DeckEdit.add(item: "x", page: page.id), .addWeb(address: "naver.com", page: page.id), .addFolder(name: "f", page: page.id)] {
+            #expect(deck.apply(edit, slots: 5) { _ in new } == .slotsFull)
+        }
+        #expect(deck.buttonCount == 5 && deck.pages.count == 1)
+        // 옮기기와 삭제는 되고, 지우면 다시 추가된다. 폴더 안의 버튼도 센다.
+        #expect(deck.apply(.move(button: page.buttons[4].id, page: page.id, target: page.buttons[0].id), slots: 3) { _ in nil } == nil)
+        #expect(deck.apply(.remove(button: page.buttons[0].id), slots: 5) { _ in nil } == nil)
+        #expect(deck.apply(.addFolder(name: "f", page: page.id), slots: 5) { _ in nil } == nil)
+        #expect(deck.apply(.add(item: "x", page: deck.pages[1].id), slots: 5) { _ in new } == .slotsFull)
     }
 }

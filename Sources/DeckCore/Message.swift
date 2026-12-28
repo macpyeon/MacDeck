@@ -46,13 +46,19 @@ public struct DeckLayout: Codable, Equatable, Sendable {
 
     public var revision: Int
     public var pages: [Page]
+    /// 쓸 수 있는 칸 수. nil이면 제한 없음.
+    public var slots: Int?
+
+    public var buttonCount: Int { pages.reduce(0) { $0 + $1.buttons.count } }
+    public var isFull: Bool { slots.map { buttonCount >= $0 } ?? false }
 
     public init(revision: Int, pages: [Page]) {
         self.revision = revision
         self.pages = pages
     }
 
-    public init(deck: Deck, icon: (DeckButton) -> Data?) {
+    public init(deck: Deck, slots: Int? = nil, icon: (DeckButton) -> Data?) {
+        self.slots = slots
         revision = deck.revision
         pages = deck.pages.map { page in
             Page(id: page.id, name: page.name, buttons: page.buttons.map { Button($0, iconPNG: icon($0)) },
@@ -62,7 +68,7 @@ public struct DeckLayout: Codable, Equatable, Sendable {
 }
 
 public enum PressFailure: String, Codable, Error, Sendable {
-    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, invalidEdit, editingOff, failed
+    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, invalidEdit, slotsFull, editingOff, failed
 
     public var text: String {
         switch self {
@@ -77,6 +83,7 @@ public enum PressFailure: String, Codable, Error, Sendable {
         case .macPyeonPermission: return "맥편해의 손쉬운 사용을 허용해 주세요"
         case .macPyeonDisabled: return "맥편해 설정에서 이 기능을 켜 주세요"
         case .invalidEdit: return "이렇게는 바꿀 수 없어요"
+        case .slotsFull: return "빈 칸이 없어요"
         case .editingOff: return "맥에서 ‘아이폰에서 편집 허용’을 켜 주세요"
         case .failed: return "맥에서 실행하지 못했어요"
         }
