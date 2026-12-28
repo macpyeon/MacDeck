@@ -158,4 +158,27 @@ import Testing
         #expect(edits == [.remove(button: button.id), .undo])
         #expect(results == [nil, .invalidEdit])
     }
+
+    @Test func subscriptionReachesMac() async {
+        let device = PairedDevice(name: "a")
+        let server = makeServer(devices: [device])
+        var saves = 0
+        var notices = 0
+        server.saveDevices = { _ in saves += 1; return true }
+        server.onSubscription = { notices += 1 }
+        server.start()
+        let client = makeClient(server, mac: mac(server, device))
+        client.start()
+        #expect(await wait { client.phase == .connected })
+        #expect(!server.isSubscribed && notices == 0) // 확인 전에는 아무것도 알리지 않는다.
+        client.setSubscription(until: Date().addingTimeInterval(60))
+        #expect(await wait { server.isSubscribed && notices == 1 })
+        // 끊겨 있는 동안 끝난 구독은 다시 이어질 때 전한다.
+        client.stop()
+        client.setSubscription(until: nil)
+        client.start()
+        #expect(await wait { !server.isSubscribed && notices == 2 })
+        #expect(saves == 2)
+        #expect(!PairedDevice(name: "b").isSubscribed())
+    }
 }

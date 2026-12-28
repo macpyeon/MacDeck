@@ -1,18 +1,7 @@
 import XCTest
 
 /// scripts/test-ios.sh 가 시험용 맥(deckprobe serve)을 띄우고 QR 내용을 넘겨준다.
-final class EditingTests: XCTestCase {
-    private let app = XCUIApplication()
-
-    private func shot(_ name: String) {
-        let a = XCTAttachment(screenshot: app.screenshot())
-        a.name = name
-        a.lifetime = .keepAlways
-        add(a)
-    }
-
-    private func key(_ title: String) -> XCUIElement { app.buttons[title].firstMatch }
-
+final class EditingTests: DeckTestCase {
     func testPressAndEdit() throws {
         continueAfterFailure = false
         let code = try XCTUnwrap(ProcessInfo.processInfo.environment["PAIR_CODE"])
@@ -41,14 +30,6 @@ final class EditingTests: XCTestCase {
         shot("3-추가")
         app.staticTexts["계산기"].tap()
         expect("계산기 추가") { self.key("계산기").exists }
-
-        // 5칸을 다 쓰면 추가 대신 안내
-        XCTAssertTrue(app.buttons["칸 늘리기"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["버튼 추가"].exists)
-        app.buttons["칸 늘리기"].tap()
-        XCTAssertTrue(app.staticTexts["무료 5칸을 모두 썼어요"].waitForExistence(timeout: 3))
-        shot("3-칸 안내")
-        app.buttons["확인"].tap()
 
         // 편집: 삭제와 되돌리기
         app.buttons["버튼판 편집"].tap()
@@ -121,10 +102,5 @@ final class EditingTests: XCTestCase {
 
         app.buttons["완료"].tap()
         expect("편집 끝") { self.app.buttons["버튼판 편집"].exists }
-    }
-
-    private func expect(_ what: String, _ done: @escaping () -> Bool) {
-        let e = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in done() }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [e], timeout: 6), .completed, what)
     }
 }

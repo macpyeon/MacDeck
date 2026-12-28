@@ -7,7 +7,7 @@ import DeckLink
 import Foundation
 
 let args = CommandLine.arguments
-if args.count == 2, args[1] == "serve" { serve() }
+if args.count >= 2, args[1] == "serve" { serve(full: args.contains("full")) }
 guard args.count == 3, let code = PairingCode(text: args[1]) else {
     print("사용법: deckprobe '<QR 내용>' <버튼 이름>")
     exit(2)

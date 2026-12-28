@@ -2,6 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleLocalizations</key><array><string>ko</string></array>
 	<key>NSBonjourServices</key><array><string>_macpyeondeck._tcp</string></array>
 	<key>NSLocalNetworkUsageDescription</key><string>같은 네트워크에 있는 내 맥을 찾아 버튼을 보내는 데 씁니다.</string>
 	<key>NSCameraUsageDescription</key><string>맥 화면의 연결용 QR 코드를 찍는 데 씁니다.</string>

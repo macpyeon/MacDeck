@@ -18,7 +18,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model = DeckModel(deck: DeckStore.load())
-        cachedLayout = DeckLayout(deck: deck, slots: model.slots, icon: Icons.png)
         model.onSave = { [unowned self] deck in
             cachedLayout = DeckLayout(deck: deck, slots: model.slots, icon: Icons.png)
             server.broadcastLayout()
@@ -26,11 +25,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.mainMenu = Self.mainMenu()
 
         server = DeckServer(macID: Self.macID(), devices: keychain.load() ?? [])
+        model.isSubscribed = { [unowned self] in server.isSubscribed }
+        cachedLayout = DeckLayout(deck: deck, slots: model.slots, icon: Icons.png)
+        server.onSubscription = { [unowned self] in subscriptionChanged() }
         server.saveDevices = { [keychain] in keychain.save($0) }
         server.layout = { [unowned self] in cachedLayout }
         server.buttonStates = { [unowned self] in buttonStates() }
         server.perform = { [unowned self] id, done in
             guard let button = deck.button(id) else { return done(.unknownButton) }
+            guard !deck.locked(slots: model.slots).contains(id) else { return done(.slotLocked) }
             ActionRunner.run(button.action, done: done)
         }
         server.edit = { [unowned self] change in
@@ -165,7 +168,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         alert.addButton(withTitle: "연결 해제")
         alert.addButton(withTitle: "취소")
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn { server.revoke(id) }
+        if alert.runModal() == .alertFirstButtonReturn {
+            server.revoke(id)
+            subscriptionChanged()
+        }
+    }
+
+    /// 구독이 시작되거나 끝나 칸 수가 달라졌으면 새로 보낸다.
+    private func subscriptionChanged() {
+        guard cachedLayout.slots != model.slots else { return }
+        model.objectWillChange.send()
+        cachedLayout = DeckLayout(deck: deck, slots: model.slots, icon: Icons.png)
+        server.broadcastLayout()
     }
 
     @objc private func toggleLogin() {

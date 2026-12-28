@@ -15,8 +15,11 @@ public struct DeckLayout: Codable, Equatable, Sendable {
         public var stateLabels: [String]?
         /// 켜진 상태를 빨간색으로 강조한다(음소거).
         public var alertWhenOn: Bool?
+        /// 구독해야 쓸 수 있는 칸.
+        public var locked: Bool?
 
-        public init(_ button: DeckButton, iconPNG: Data?) {
+        public init(_ button: DeckButton, iconPNG: Data?, locked: Bool = false) {
+            self.locked = locked ? true : nil
             id = button.id
             title = button.title
             symbol = button.symbol
@@ -59,16 +62,17 @@ public struct DeckLayout: Codable, Equatable, Sendable {
 
     public init(deck: Deck, slots: Int? = nil, icon: (DeckButton) -> Data?) {
         self.slots = slots
+        let locked = deck.locked(slots: slots)
         revision = deck.revision
         pages = deck.pages.map { page in
-            Page(id: page.id, name: page.name, buttons: page.buttons.map { Button($0, iconPNG: icon($0)) },
+            Page(id: page.id, name: page.name, buttons: page.buttons.map { Button($0, iconPNG: icon($0), locked: locked.contains($0.id)) },
                  isFolder: page.isFolder)
         }
     }
 }
 
 public enum PressFailure: String, Codable, Error, Sendable {
-    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, invalidEdit, slotsFull, editingOff, failed
+    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, invalidEdit, slotsFull, slotLocked, editingOff, failed
 
     public var text: String {
         switch self {
@@ -84,6 +88,7 @@ public enum PressFailure: String, Codable, Error, Sendable {
         case .macPyeonDisabled: return "맥편해 설정에서 이 기능을 켜 주세요"
         case .invalidEdit: return "이렇게는 바꿀 수 없어요"
         case .slotsFull: return "빈 칸이 없어요"
+        case .slotLocked: return "구독하면 쓸 수 있는 칸이에요"
         case .editingOff: return "맥에서 ‘아이폰에서 편집 허용’을 켜 주세요"
         case .failed: return "맥에서 실행하지 못했어요"
         }
@@ -119,11 +124,13 @@ public enum Message: Codable, Equatable, Sendable {
     case press(request: UUID, button: UUID, revision: Int)
     case edit(request: UUID, change: DeckEdit)
     case requestCatalog
+    /// 구독이 끝나는 때. 구독하지 않으면 nil.
+    case subscription(until: Date?)
 }
 
 /// 길이(4바이트, 빅 엔디언) + JSON.
 public enum Wire {
-    public static let version = 2
+    public static let version = 3
     public static let maxLength = 8 * 1024 * 1024
 
     public static func encode(_ message: Message) throws -> Data {

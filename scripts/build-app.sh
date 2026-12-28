@@ -1,6 +1,6 @@
 #!/bin/zsh
 # 맥 앱을 build/MacPyeonDeck.app 으로 묶는다.  CONFIG=debug ./scripts/build-app.sh → 개발용
-# UNLIMITED=1 이면 5칸 제한 없이 빌드한다. 배포판에는 쓰지 않는다.
+# UNLIMITED=1 이면 칸 제한 없이 빌드한다. 배포판에는 쓰지 않는다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CONFIG=${CONFIG:-release}

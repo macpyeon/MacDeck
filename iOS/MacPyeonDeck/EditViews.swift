@@ -76,28 +76,6 @@ struct AddKey: View {
     }
 }
 
-/// 칸을 다 썼을 때의 안내. 결제를 넣으면 구매 버튼이 들어갈 자리.
-struct SlotsSheet: View {
-    let layout: DeckLayout
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let slots = layout.slots ?? 0
-        VStack(spacing: 14) {
-            Image(systemName: "square.grid.3x2.fill").font(.system(size: 44)).foregroundStyle(.tint)
-            Text("무료 \(slots)칸을 모두 썼어요").font(.title2.bold())
-            Text(layout.buttonCount > slots
-                 ? "지금 있는 버튼 \(layout.buttonCount)개는 그대로 쓸 수 있어요. 새로 추가하려면 \(slots)개보다 적어야 해요."
-                 : "연필 버튼을 눌러 안 쓰는 버튼을 지우면 새로 추가할 수 있어요.")
-            Text("칸 늘리기는 준비 중이에요.").foregroundStyle(.secondary)
-            Button("확인") { dismiss() }.buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 8)
-        }
-        .multilineTextAlignment(.center)
-        .padding(28)
-        .presentationDetents([.medium, .large])
-    }
-}
-
 /// 이름, 색, 페이지, 삭제.
 struct ButtonEditor: View {
     let button: DeckLayout.Button

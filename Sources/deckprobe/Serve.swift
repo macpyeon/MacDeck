@@ -2,8 +2,9 @@ import DeckCore
 import DeckLink
 import Foundation
 
+/// full이면 무료 칸이 모두 찬 버튼판으로 시작한다.
 /// 실제 맥 앱 대신 쓰는 시험용 서버. 누름과 편집을 출력하고 아무것도 실행하거나 저장하지 않는다.
-func serve() -> Never {
+func serve(full: Bool) -> Never {
     func button(_ title: String, _ symbol: String, _ action: DeckAction) -> DeckButton {
         DeckButton(title: title, symbol: symbol, action: action)
     }
@@ -11,6 +12,7 @@ func serve() -> Never {
         button("하나", "1.circle.fill", .openApp(bundleID: "a")), button("둘", "2.circle.fill", .openApp(bundleID: "b")),
         button("셋", "3.circle.fill", .openApp(bundleID: "c")), button("마이크", "mic.fill", .macPyeon(.micMute)),
     ])])
+    if full { for name in ["넷", "다섯"] { deck.pages[0].buttons.append(button(name, "app", .openApp(bundleID: name))) } }
     var history: [Deck] = []
     let catalog = ["계산기", "메모", "지도"].map { CatalogItem(id: $0, group: .app, title: $0, symbol: "app.fill") }
         + [CatalogItem(id: "창 왼쪽 절반", group: .macPyeon, title: "창 왼쪽 절반", symbol: "rectangle.lefthalf.filled")]
@@ -18,7 +20,9 @@ func serve() -> Never {
 
     func log(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }
     let server = DeckServer(macID: UUID().uuidString, devices: [])
-    server.layout = { DeckLayout(deck: deck, slots: Deck.freeSlots, icon: { _ in nil }) }
+    func slots() -> Int? { server.isSubscribed ? nil : Deck.freeSlots }
+    server.layout = { DeckLayout(deck: deck, slots: slots(), icon: { _ in nil }) }
+    server.onSubscription = { [unowned server] in log("구독 \(server.isSubscribed)"); server.broadcastLayout() }
     server.buttonStates = {
         let all = deck.pages.flatMap(\.buttons)
         return (Set(all.filter { $0.title == "하나" || ($0.title == "마이크" && muted) }.map(\.id)), [])
@@ -38,7 +42,7 @@ func serve() -> Never {
             deck.revision = revision + 1
         } else {
             var next = deck
-            if let failure = next.apply(change, slots: Deck.freeSlots, resolve: { id in
+            if let failure = next.apply(change, slots: slots() ?? .max, resolve: { id in
                 catalog.first { $0.id == id }.map { button($0.title, $0.symbol, .openApp(bundleID: $0.id)) }
             }) { return failure }
             next.revision += 1

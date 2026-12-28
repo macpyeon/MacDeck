@@ -125,8 +125,14 @@ public struct Deck: Codable, Equatable, Sendable {
         self.pages = pages
     }
 
-    /// 결제하지 않고 쓸 수 있는 칸 수. 폴더와 폴더 안의 버튼도 한 칸씩 센다.
-    public static let freeSlots = 5
+    /// 구독하지 않고 쓸 수 있는 칸 수. 폴더와 폴더 안의 버튼도 한 칸씩 센다.
+    public static let freeSlots = 6
+
+    /// 구독이 끝나 잠긴 버튼. 앞에서부터 slots개만 쓸 수 있어, 자리를 옮기면 무엇을 쓸지 고를 수 있다.
+    public func locked(slots: Int?) -> Set<UUID> {
+        guard let slots else { return [] }
+        return Set((topPages + pages.filter { $0.isFolder == true }).flatMap(\.buttons).dropFirst(slots).map(\.id))
+    }
 
     public var buttonCount: Int { pages.reduce(0) { $0 + $1.buttons.count } }
 

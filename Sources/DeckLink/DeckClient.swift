@@ -38,6 +38,8 @@ public final class DeckClient: ObservableObject {
     private var pairingStarted = Date.distantPast
     private var pending: [UUID: UUID] = [:]
     private var pendingEdits: Set<UUID> = []
+    /// 확인한 뒤에만 맥에 알린다. 모르는 채로 보내면 구독이 끊긴 것으로 보인다.
+    private var subscription: Message?
     /// 시험할 때만 쓰는 고정 주소. 없으면 Bonjour로 찾는다.
     private let fixedEndpoint: (() -> NWEndpoint?)?
 
@@ -101,6 +103,11 @@ public final class DeckClient: ObservableObject {
     public func loadCatalog() {
         guard phase == .connected else { return }
         channel?.send(.requestCatalog)
+    }
+
+    public func setSubscription(until: Date?) {
+        subscription = .subscription(until: until)
+        if phase == .connected { channel?.send(.subscription(until: until)) }
     }
 
     // MARK: 내부
@@ -190,7 +197,9 @@ public final class DeckClient: ObservableObject {
             halt(reason.text)
         case .layout(let layout):
             self.layout = layout
+            let isNew = phase != .connected
             phase = .connected
+            if isNew, let subscription { channel?.send(subscription) }
             onLayout?(layout)
         case .state(let active, let unavailable):
             self.active = active
@@ -200,7 +209,7 @@ public final class DeckClient: ObservableObject {
             if pendingEdits.remove(request) != nil { onEditResult?(failure) }
         case .catalog(let items):
             catalog = items
-        case .pair, .hello, .press, .edit, .requestCatalog:
+        case .pair, .hello, .press, .edit, .requestCatalog, .subscription:
             break
         }
     }

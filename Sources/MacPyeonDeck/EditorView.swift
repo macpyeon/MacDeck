@@ -33,7 +33,7 @@ struct EditorView: View {
         }
         .frame(minHeight: 560)
         .alert("빈 칸이 없어요", isPresented: $model.slotsFull) {} message: {
-            Text("무료로는 버튼 \(model.slots ?? 0)개까지 쓸 수 있어요. 안 쓰는 버튼을 지우면 새로 추가할 수 있어요.")
+            Text("무료로는 버튼 \(model.slots ?? 0)개까지 쓸 수 있어요. 안 쓰는 버튼을 지우거나, 아이폰 앱에서 구독하면 더 추가할 수 있어요.")
         }
     }
 }
@@ -122,7 +122,8 @@ private struct BoardView: View {
     }
 
     private func cell(_ button: DeckButton) -> some View {
-        KeyPreview(button: button, selected: model.selection == button.id, targeted: target == button.id)
+        KeyPreview(button: button, selected: model.selection == button.id, targeted: target == button.id,
+                   locked: model.deck.locked(slots: model.slots).contains(button.id))
             .onTapGesture(count: 2) { if case .folder(let id) = button.action { model.pageID = id; model.selection = nil } }
             .simultaneousGesture(TapGesture().onEnded { model.selection = button.id })
             .onDrag { NSItemProvider(object: (DeckModel.dragPrefix + button.id.uuidString) as NSString) }
@@ -158,6 +159,8 @@ struct KeyPreview: View {
     let button: DeckButton
     var selected = false
     var targeted = false
+    /// 구독해야 쓸 수 있는 칸.
+    var locked = false
 
     var body: some View {
         VStack(spacing: 6) {
@@ -174,8 +177,11 @@ struct KeyPreview: View {
         .foregroundStyle(.white)
         .frame(width: 104, height: 104)
         .background(Color(hex: button.color) ?? Color(white: 0.13), in: RoundedRectangle(cornerRadius: 16))
+        .opacity(locked ? 0.4 : 1)
         .overlay(alignment: .topTrailing) {
-            if button.hold == true {
+            if locked {
+                Image(systemName: "lock.fill").font(.caption).foregroundStyle(.white).padding(8)
+            } else if button.hold == true {
                 Image(systemName: "hand.tap.fill").font(.caption2).foregroundStyle(.white.opacity(0.7)).padding(8)
             }
         }

@@ -1,5 +1,6 @@
 import DeckCore
 import DeckLink
+import StoreKit
 import SwiftUI
 
 struct DeckView: View {
@@ -18,6 +19,7 @@ struct DeckView: View {
     @State private var selected: UUID?
     @State private var adding = false
     @State private var showingSlots = false
+    @State private var managing = false
     @State private var naming: Naming?
     @State private var name = ""
     @State private var deletingFolder: DeckLayout.Button?
@@ -82,7 +84,8 @@ struct DeckView: View {
         .sheet(isPresented: $adding) {
             if let page = currentPage { AddSheet(client: client, page: page.id, edit: session.edit) }
         }
-        .sheet(isPresented: $showingSlots) { SlotsSheet(layout: layout) }
+        .sheet(isPresented: $showingSlots) { SubscribeSheet(store: session.store, layout: layout) }
+        .manageSubscriptionsSheet(isPresented: $managing)
         .alert(naming == .newPage ? "새 페이지" : "페이지 이름", isPresented: Binding(
             get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("이름", text: $name)
@@ -130,6 +133,7 @@ struct DeckView: View {
                 dimmed: !editing && client.unavailable.contains(button.id),
                 failed: session.failedButton == button.id, editing: editing) {
             if editing { selected = button.id }
+            else if button.locked == true { showingSlots = true }
             else if let folder = button.opens { path.append(folder) }
             else { session.press(button.id) }
         }
@@ -186,6 +190,8 @@ struct DeckView: View {
             .accessibilityLabel("버튼판 편집")
             Menu {
                 Toggle("화면 켜 두기", isOn: $keepAwake)
+                if layout.isFull { Button("칸 늘리기", systemImage: "square.grid.3x2") { showingSlots = true } }
+                Button("구독 관리", systemImage: "creditcard") { managing = true }
                 Button("QR 다시 찍기", systemImage: "qrcode.viewfinder", action: rescan)
                 Button("이 맥 등록 지우기", systemImage: "trash", role: .destructive) { confirmForget = true }
             } label: {
@@ -213,7 +219,7 @@ struct DeckKey: View {
     @State private var holding = false
 
     var body: some View {
-        if button.hold == true && !editing {
+        if button.hold == true && !editing && button.locked != true {
             // 0.6초 동안 테두리가 차오르면 실행한다.
             face(pressed: holding)
                 .overlay {
@@ -243,7 +249,7 @@ struct DeckKey: View {
         return labels[active ? 1 : 0]
     }
     private var alerting: Bool { active && button.alertWhenOn == true }
-    private var spoken: String { dimmed ? "지금은 쓸 수 없음" : state ?? (active ? "실행 중" : "") }
+    private var spoken: String { button.locked == true ? "구독하면 쓸 수 있는 칸" : dimmed ? "지금은 쓸 수 없음" : state ?? (active ? "실행 중" : "") }
 
     private func face(pressed: Bool) -> some View {
         VStack(spacing: 8) {
@@ -254,7 +260,7 @@ struct DeckKey: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity).padding(.vertical, 16)
-        .opacity(dimmed ? 0.35 : 1)
+        .opacity(dimmed || button.locked == true ? 0.35 : 1)
         .background(alerting ? Color(red: 0.7, green: 0.13, blue: 0.13) : Color(hex: button.color) ?? Color(white: 0.13), in: RoundedRectangle(cornerRadius: 18))
         .overlay {
             RoundedRectangle(cornerRadius: 18)
@@ -263,6 +269,8 @@ struct DeckKey: View {
         .overlay(alignment: .topTrailing) {
             if failed {
                 Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red).padding(8)
+            } else if button.locked == true {
+                Image(systemName: "lock.fill").font(.caption).padding(10)
             } else if active && button.stateLabels == nil {
                 Circle().fill(.green).frame(width: 8, height: 8).padding(10)
             }

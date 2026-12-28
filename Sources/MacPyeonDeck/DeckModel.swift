@@ -10,12 +10,15 @@ final class DeckModel: ObservableObject {
     /// 칸이 모자라 추가하지 못했다.
     @Published var slotsFull = false
     let undo = UndoManager()
-    /// 쓸 수 있는 칸 수(nil이면 제한 없음). 연결된 아이폰도 이 값을 따른다. 결제를 넣을 자리.
-    #if UNLIMITED
-    let slots: Int? = nil
-    #else
-    let slots: Int? = Deck.freeSlots
-    #endif
+    /// 쓸 수 있는 칸 수(nil이면 제한 없음). 연결된 아이폰도 이 값을 따른다.
+    var slots: Int? {
+        #if UNLIMITED
+        return nil
+        #else
+        return isSubscribed() ? nil : Deck.freeSlots
+        #endif
+    }
+    var isSubscribed: () -> Bool = { false }
     /// 저장한 뒤 불린다(잇따른 변경은 묶어서 한 번).
     var onSave: (Deck) -> Void = { _ in }
     private var saveWork: DispatchWorkItem?

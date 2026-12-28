@@ -18,6 +18,10 @@ public final class DeckServer {
     public var perform: (UUID, @escaping (PressFailure?) -> Void) -> Void = { _, done in done(.failed) }
 
     public var edit: (DeckEdit) -> PressFailure? = { _ in .editingOff }
+    /// 구독 상태를 새로 받았을 때.
+    public var onSubscription: (() -> Void)?
+    /// 등록된 아이폰 가운데 하나라도 구독 중인지.
+    public var isSubscribed: Bool { devices.contains { $0.isSubscribed() } }
     public var catalog: (@escaping ([CatalogItem]) -> Void) -> Void = { $0([]) }
 
     private final class Client {
@@ -204,6 +208,15 @@ public final class DeckServer {
             guard let id = client.deviceID else { return client.channel.close() }
             guard recent[id, default: RecentRequests()].insert(request) else { return }
             client.channel.send(.result(request: request, failure: edit(change)))
+
+        case .subscription(let until):
+            guard let id = client.deviceID else { return client.channel.close() }
+            guard let i = devices.firstIndex(where: { $0.id == id }) else { return }
+            if devices[i].subscribedUntil != until {
+                devices[i].subscribedUntil = until
+                _ = saveDevices?(devices)
+            }
+            onSubscription?()
 
         case .requestCatalog:
             guard client.deviceID != nil else { return client.channel.close() }

@@ -20,6 +20,7 @@ struct MacPyeonDeckApp: App {
                             session.client.pair(code, deviceName: "시험용 아이폰")
                         }
                         #endif
+                        session.store.start()
                         session.client.start() // 이미 잇는 중이면 아무 일도 하지 않는다.
                     case .background: session.client.stop()
                     default: break
@@ -33,6 +34,7 @@ struct MacPyeonDeckApp: App {
 @MainActor
 final class Session: ObservableObject {
     let client: DeckClient
+    let store = Store()
     @Published var notice: String?
     @Published var failedButton: UUID?
     private var noticeID = 0
@@ -50,6 +52,7 @@ final class Session: ObservableObject {
         let layout = mac == nil ? nil : (try? Data(contentsOf: layoutFile))
             .flatMap { try? JSONDecoder().decode(DeckLayout.self, from: $0) }
         client = DeckClient(mac: mac, layout: layout)
+        store.onUpdate = { [client] in client.setSubscription(until: $0) }
         client.onPaired = { [keychain] in keychain.save($0) }
         client.onLayout = { [layoutFile] layout in
             try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)

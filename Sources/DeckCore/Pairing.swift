@@ -62,6 +62,13 @@ public struct PairedDevice: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     public var key: Data
+    /// 이 아이폰의 구독이 끝나는 때.
+    public var subscribedUntil: Date?
+
+    /// 갱신된 날짜는 아이폰이 이어질 때 받으므로 며칠 여유를 둔다.
+    public func isSubscribed(at now: Date = Date()) -> Bool {
+        subscribedUntil.map { now < $0.addingTimeInterval(3 * 86_400) } ?? false
+    }
 
     public init(id: UUID = UUID(), name: String, key: Data = Secret.random()) {
         self.id = id

@@ -103,6 +103,16 @@ struct PhoneEditTests {
         #expect(deck == original)
     }
 
+    @Test func 구독이_끝나면_앞의_칸만_쓴다() {
+        var deck = Deck(pages: [DeckPage(name: "p", buttons: (0..<3).map { DeckButton(title: "\($0)", symbol: "a", action: .lockScreen) })])
+        let ids = deck.pages[0].buttons.map(\.id)
+        #expect(deck.locked(slots: nil).isEmpty)
+        #expect(deck.locked(slots: 2) == [ids[2]])
+        deck.move(ids[2], to: deck.pages[0].id, onto: ids[0])
+        #expect(deck.locked(slots: 2) == [ids[1]])
+        #expect(DeckLayout(deck: deck, slots: 2) { _ in nil }.pages[0].buttons.map(\.locked) == [nil, nil, true])
+    }
+
     @Test func 칸이_차면_추가만_막는다() {
         let page = DeckPage(name: "p", buttons: (0..<5).map { DeckButton(title: "\($0)", symbol: "a", action: .lockScreen) })
         var deck = Deck(pages: [page])
