@@ -266,9 +266,12 @@ private struct LibraryView: View {
                     Link("맥편해 알아보기", destination: URL(string: "https://github.com/macpyeon/EasyMacKR")!).font(.caption)
                 }
                 Menu("맥편해 기능 추가") {
-                    ForEach(MacPyeonCommand.allCases, id: \.self) { command in
-                        Button { model.add(DeckButton(title: command.title, symbol: command.symbol, action: .macPyeon(command))) } label: {
-                            Label(command.title, systemImage: command.symbol)
+                    ForEach(MacPyeonCommand.groups, id: \.title) { group in
+                        Menu(group.title) {
+                            ForEach(group.commands, id: \.self) { command in
+                                Button { model.add(command.button) } label: { Label(command.title, systemImage: command.symbol) }
+                                    .disabled(link.status == .connected && !link.supports(command))
+                            }
                         }
                     }
                 }
@@ -307,6 +310,21 @@ private struct LibraryView: View {
 }
 
 extension MacPyeonCommand {
+    static let groups: [(title: String, commands: [MacPyeonCommand])] = [
+        ("창 배치", [.windowLeft, .windowRight, .windowTop, .windowBottom, .windowMaximize, .windowCenter, .windowRestore,
+                  .windowNextDisplay, .windowPreviousDisplay]),
+        ("화면", [.brightnessUp, .brightnessDown, .displaySleep, .darkMode, .desktopIcons]),
+        ("소리·입력", [.micMute, .nextInput, .nextOutput, .inputToggle]),
+        ("클립보드·도구", [.clipboardHistory, .pastePlain, .copyScreenText, .pickColor]),
+        ("파일", [.newTextFile, .terminalHere, .normalizeNames, .zipForWindows, .unzip, .ejectAll, .emptyTrash]),
+        ("시스템", [.taskManager, .activityMonitor, .ports, .dashboard, .keepAwake, .cleaning, .quitOthers, .quitAll]),
+    ]
+
+    /// 잘못 누르면 곤란한 동작은 길게 눌러야 실행되게 만든다.
+    var button: DeckButton {
+        DeckButton(title: title, symbol: symbol, action: .macPyeon(self), hold: [.quitOthers, .quitAll].contains(self) ? true : nil)
+    }
+
     var title: String {
         switch self {
         case .windowLeft: return "창 왼쪽 절반"
@@ -324,6 +342,28 @@ extension MacPyeonCommand {
         case .pastePlain: return "서식 없이 붙여넣기"
         case .copyScreenText: return "화면 글자 복사"
         case .pickColor: return "색상 추출"
+        case .brightnessUp: return "화면 밝게"
+        case .brightnessDown: return "화면 어둡게"
+        case .displaySleep: return "화면 끄기"
+        case .darkMode: return "다크 모드"
+        case .desktopIcons: return "바탕화면 아이콘 숨기기"
+        case .nextOutput: return "소리 출력 바꾸기"
+        case .nextInput: return "마이크 바꾸기"
+        case .taskManager: return "작업 관리자"
+        case .activityMonitor: return "활동 모니터"
+        case .ports: return "포트 관리"
+        case .dashboard: return "맥편해 대시보드"
+        case .keepAwake: return "잠자기 방지"
+        case .cleaning: return "청소 모드"
+        case .quitOthers: return "다른 앱 모두 종료"
+        case .quitAll: return "모든 앱 종료"
+        case .newTextFile: return "새 텍스트 문서"
+        case .terminalHere: return "여기서 터미널 열기"
+        case .normalizeNames: return "한글 파일명 정리"
+        case .zipForWindows: return "윈도우용 압축"
+        case .unzip: return "zip 풀기 (한글)"
+        case .ejectAll: return "디스크 모두 꺼내기"
+        case .emptyTrash: return "휴지통 비우기"
         }
     }
 
@@ -344,6 +384,28 @@ extension MacPyeonCommand {
         case .pastePlain: return "textformat"
         case .copyScreenText: return "text.viewfinder"
         case .pickColor: return "eyedropper"
+        case .brightnessUp: return "sun.max.fill"
+        case .brightnessDown: return "sun.min.fill"
+        case .displaySleep: return "moon.zzz.fill"
+        case .darkMode: return "circle.lefthalf.filled"
+        case .desktopIcons: return "eye.slash"
+        case .nextOutput: return "hifispeaker.fill"
+        case .nextInput: return "mic.badge.plus"
+        case .taskManager: return "list.bullet.rectangle"
+        case .activityMonitor: return "waveform.path.ecg"
+        case .ports: return "network"
+        case .dashboard: return "gauge.with.dots.needle.33percent"
+        case .keepAwake: return "cup.and.saucer.fill"
+        case .cleaning: return "sparkles"
+        case .quitOthers: return "xmark.circle"
+        case .quitAll: return "xmark.circle.fill"
+        case .newTextFile: return "doc.badge.plus"
+        case .terminalHere: return "terminal"
+        case .normalizeNames: return "character.textbox"
+        case .zipForWindows: return "doc.zipper"
+        case .unzip: return "archivebox"
+        case .ejectAll: return "eject.fill"
+        case .emptyTrash: return "trash"
         }
     }
 }

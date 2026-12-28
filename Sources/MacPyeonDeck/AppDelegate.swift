@@ -17,6 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var devicesBeforePairing: Set<UUID> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        // 아이폰 없이 맥편해 동작 하나를 시험하는 개발용 옵션. 배포 빌드에는 들어가지 않는다.
+        if let i = CommandLine.arguments.firstIndex(of: "--macpyeon") { return Self.tryMacPyeon(Array(CommandLine.arguments[(i + 1)...])) }
+        #endif
         model = DeckModel(deck: DeckStore.load())
         model.onSave = { [unowned self] deck in
             cachedLayout = DeckLayout(deck: deck, slots: model.slots, icon: Icons.png)
@@ -68,6 +72,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         #endif
         if server.devices.isEmpty { showPairing() }
     }
+
+    #if DEBUG
+    private static func tryMacPyeon(_ names: [String]) {
+        func log(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }
+        let link = MacPyeonLink.shared
+        link.onChange = { log("상태 \(link.on.sorted())") }
+        link.start()
+        for (i, name) in names.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 * Double(i + 1)) {
+                guard let command = MacPyeonCommand(rawValue: name) else { return log("\(name): 모르는 동작") }
+                link.run(command) { log("\(name): \($0?.rawValue ?? "성공")") }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 * Double(names.count + 2)) { exit(0) }
+    }
+    #endif
 
     // MARK: 상태
 
@@ -247,7 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return false
     }
 
-    func applicationWillTerminate(_ notification: Notification) { model.flush() }
+    func applicationWillTerminate(_ notification: Notification) { model?.flush() }
 
     // MARK: 연결 창
 

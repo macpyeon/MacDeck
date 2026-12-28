@@ -32,6 +32,9 @@ public struct DeckLayout: Codable, Equatable, Sendable {
                 stateLabels = ["마이크 켜짐", "마이크 꺼짐"]
                 alertWhenOn = true
             case .macPyeon(.inputToggle): stateLabels = ["영문", "한글"]
+            case .macPyeon(.darkMode): stateLabels = ["라이트", "다크"]
+            case .macPyeon(.keepAwake): stateLabels = ["꺼짐", "켜짐"]
+            case .macPyeon(.desktopIcons): stateLabels = ["보임", "숨김"]
             case .media(.mute):
                 stateLabels = ["소리 켜짐", "소리 꺼짐"]
                 alertWhenOn = true

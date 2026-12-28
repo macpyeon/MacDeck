@@ -4,7 +4,7 @@ import DeckCore
 /// 아이폰에서 추가할 수 있는 항목 목록.
 enum Catalog {
     static func load(_ done: @escaping ([CatalogItem]) -> Void) {
-        let macPyeon = MacPyeonCommand.allCases.filter(MacPyeonLink.shared.supports).map {
+        let macPyeon = MacPyeonCommand.groups.flatMap(\.commands).filter(MacPyeonLink.shared.supports).map {
             CatalogItem(id: "macpyeon:" + $0.rawValue, group: .macPyeon, title: $0.title, symbol: $0.symbol)
         }
         let system = MediaKey.allCases.map {
@@ -35,7 +35,7 @@ enum Catalog {
         case "media":
             return MediaKey(rawValue: value).map { DeckButton(title: $0.title, symbol: $0.symbol, action: .media($0)) }
         case "macpyeon":
-            return MacPyeonCommand(rawValue: value).map { DeckButton(title: $0.title, symbol: $0.symbol, action: .macPyeon($0)) }
+            return MacPyeonCommand(rawValue: value).map(\.button)
         default: return nil
         }
     }
