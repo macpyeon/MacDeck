@@ -1,18 +1,20 @@
 import DeckCore
+import DeckLink
 import SwiftUI
 import UIKit
 
 /// 옆으로 밀어 조절하는 막대. 누른 자리로 튀지 않고 민 만큼만 움직인다.
 struct SliderBar: View {
     let button: DeckLayout.Button
-    /// 0...1. 지금 조절할 수 없으면 nil.
-    let value: Double?
+    @ObservedObject var levels: DeckLevels
     let failed: Bool
     let editing: Bool
     let slide: (Double) -> Void
     /// 편집 중이거나 잠긴 막대를 눌렀을 때.
     let tap: () -> Void
 
+    /// 0...1. 지금 조절할 수 없으면 nil.
+    private var value: Double? { levels.values[button.id] }
     private var locked: Bool { button.locked == true }
     private var usable: Bool { value != nil && !locked && !editing }
     private var percent: Int { Int(((value ?? 0) * 100).rounded()) }

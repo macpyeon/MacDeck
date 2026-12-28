@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 TEAM=${TEAM:-$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier | awk -F'[ =;"]+' '/teamID/{print $3; exit}')}
 : ${DEVICE:?연결된 아이폰의 UDID를 DEVICE로 넘겨 주세요 (xcrun devicectl list devices)}
-xcodebuild -quiet -project iOS/MacPyeonDeck.xcodeproj -scheme MacPyeonDeck -destination "id=$DEVICE" \
+xcodebuild -quiet -project iOS/MacPyeonDeck.xcodeproj -scheme MacPyeonDeck -destination "generic/platform=iOS" \
   -derivedDataPath build/ios -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" build
 APP=build/ios/Build/Products/Debug-iphoneos/MacPyeonDeck.app
 xcrun devicectl device install app --device "$DEVICE" "$APP"

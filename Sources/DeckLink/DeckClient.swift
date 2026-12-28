@@ -3,6 +3,11 @@ import DeckCore
 import Foundation
 import Network
 
+/// 막대의 값(0...1). 밀 때마다 버튼판 전체를 다시 그리지 않게 따로 둔다.
+public final class DeckLevels: ObservableObject {
+    @Published public internal(set) var values: [UUID: Double] = [:]
+}
+
 /// 아이폰 쪽 연결. 끊기면 알아서 다시 잇는다. 메인 큐에서만 쓴다.
 public final class DeckClient: ObservableObject {
     public enum Phase: Equatable {
@@ -16,8 +21,12 @@ public final class DeckClient: ObservableObject {
     @Published public private(set) var layout: DeckLayout?
     @Published public private(set) var active: Set<UUID> = []
     @Published public private(set) var unavailable: Set<UUID> = []
-    /// 막대의 값(0...1). 밀고 있는 막대는 손가락을 따른다.
-    @Published public private(set) var levels: [UUID: Double] = [:]
+    /// 밀고 있는 막대는 손가락을 따른다.
+    public let sliders = DeckLevels()
+    private(set) var levels: [UUID: Double] {
+        get { sliders.values }
+        set { if sliders.values != newValue { sliders.values = newValue } }
+    }
 
     /// 맥이 이 아이폰의 키를 거듭 거절한다. 꺼져 있던 사이 해제됐을 수 있다.
     @Published public private(set) var refused = false
@@ -48,6 +57,10 @@ public final class DeckClient: ObservableObject {
     /// 답을 기다리는 막대 요청과, 그사이 새로 정해진 마지막 값.
     private var sliding: [UUID: UUID] = [:]
     private var nextLevel: [UUID: Double] = [:]
+    private var sendTimer: Timer?
+    /// 답을 기다리지 않고 보내되, 연결이 멈췄을 때 옛 값이 쌓이지 않게 이만큼까지만 앞서 보낸다.
+    private static let maxAhead = 20
+    private var tries = 0
     private var touched: [UUID: Date] = [:]
     private var macLevels: [UUID: Double] = [:]
     /// 확인한 뒤에만 맥에 알린다. 모르는 채로 보내면 구독이 끊긴 것으로 보인다.
@@ -108,13 +121,31 @@ public final class DeckClient: ObservableObject {
         return true
     }
 
-    /// 막대를 민다. 답이 올 때까지는 마지막 값만 모아 두어, 느린 연결에서도 밀리지 않는다.
+    /// 막대를 민다. 무선 왕복이 느려도 부드럽게 따라오도록, 맥의 답을 기다리지 않고 1초에 30번까지 보낸다.
     public func slide(_ button: UUID, to value: Double) {
         guard phase == .connected, levels[button] != nil else { return }
         let value = min(1, max(0, value))
         levels[button] = value
         touched[button] = Date()
-        if sliding.values.contains(button) { nextLevel[button] = value } else { sendLevel(button, value) }
+        nextLevel[button] = value
+        if sendTimer == nil {
+            sendLevels()
+            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.sendLevels() }
+            RunLoop.main.add(timer, forMode: .common) // 손가락으로 미는 동안에도 돌아간다.
+            sendTimer = timer
+        }
+    }
+
+    private func sendLevels() {
+        guard !nextLevel.isEmpty else {
+            sendTimer?.invalidate()
+            sendTimer = nil
+            return
+        }
+        for (button, value) in nextLevel where sliding.count < Self.maxAhead {
+            nextLevel[button] = nil
+            sendLevel(button, value)
+        }
     }
 
     private func sendLevel(_ button: UUID, _ value: Double) {
@@ -127,7 +158,7 @@ public final class DeckClient: ObservableObject {
     /// 방금 민 막대는 맥에서 늦게 온 옛 값으로 튀지 않게 잠시 그대로 둔다.
     private func mergeLevels() {
         let settled = Date().addingTimeInterval(-0.6)
-        touched = touched.filter { $0.value > settled }
+        touched = touched.filter { id, at in at > settled || nextLevel[id] != nil || sliding.values.contains(id) }
         levels = macLevels.merging(touched.keys.compactMap { id in levels[id].map { (id, $0) } }) { $1 }
         guard !touched.isEmpty else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
@@ -165,6 +196,8 @@ public final class DeckClient: ObservableObject {
         macLevels = [:]
         sliding = [:]
         nextLevel = [:]
+        sendTimer?.invalidate()
+        sendTimer = nil
         touched = [:]
         let lost = pending.values
         pending = [:]
@@ -201,7 +234,10 @@ public final class DeckClient: ObservableObject {
         let endpoint = fixedEndpoint.map { $0() }
             ?? .service(name: macID, type: Transport.serviceType, domain: "local.", interface: nil)
         guard let endpoint else { return retry(after: current) }
-        let channel = Channel(NWConnection(to: endpoint, using: Transport.parameters(keys: [key])))
+        // 기기끼리 직접 잇는 방식은 무선을 느리게 만들 수 있어, 공유기로 못 찾았을 때만 쓴다.
+        tries += 1
+        let direct = tries % 2 == 0
+        let channel = Channel(NWConnection(to: endpoint, using: Transport.parameters(keys: [key], peerToPeer: direct)))
         self.channel = channel
         channel.onMessage = { [weak self] in self?.handle($0) }
         channel.onClose = { [weak self] error in
@@ -254,21 +290,29 @@ public final class DeckClient: ObservableObject {
             let isNew = phase != .connected
             phase = .connected
             failures = 0
+            tries = 0
             refusals = 0
             refused = false
             if isNew, let subscription { channel?.send(subscription) }
             onLayout?(layout)
         case .state(let active, let unavailable, let levels):
-            self.active = active
-            self.unavailable = unavailable ?? []
+            // 바뀌지 않았으면 화면을 다시 그리지 않는다.
+            if self.active != active { self.active = active }
+            if self.unavailable != unavailable ?? [] { self.unavailable = unavailable ?? [] }
             macLevels = levels ?? [:]
             mergeLevels()
         case .result(let request, let failure):
             if let button = pending.removeValue(forKey: request) { onResult?(button, failure) }
             if let button = sliding.removeValue(forKey: request) {
-                let next = nextLevel.removeValue(forKey: button)
-                if failure != nil { touched[button] = nil; mergeLevels(); onResult?(button, failure) }
-                else if let next { sendLevel(button, next) }
+                if touched[button] != nil { touched[button] = Date() }
+                if failure != nil {
+                    // 앞서 보낸 나머지의 실패까지 되풀이해 알리지 않는다.
+                    sliding = sliding.filter { $0.value != button }
+                    nextLevel[button] = nil
+                    touched[button] = nil
+                    mergeLevels()
+                    onResult?(button, failure)
+                }
             }
             if pendingEdits.remove(request) != nil { onEditResult?(failure) }
         case .catalog(let items):

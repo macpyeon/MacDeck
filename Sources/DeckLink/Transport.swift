@@ -10,7 +10,7 @@ enum Transport {
     static let cipherSuite: UInt16 = 0xCCAC
 
     /// 미리 나눈 키(PSK)를 아는 기기끼리만 이어지는 TLS 연결 설정.
-    static func parameters(keys: [(identity: String, key: Data)]) -> NWParameters {
+    static func parameters(keys: [(identity: String, key: Data)], peerToPeer: Bool = true) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let sec = tls.securityProtocolOptions
         for item in keys {
@@ -30,7 +30,9 @@ enum Transport {
 
         let p = NWParameters(tls: tls, tcp: tcp)
         // 공유기가 기기끼리의 통신을 막아도 직접 이어질 수 있게.
-        p.includePeerToPeer = true
+        p.includePeerToPeer = peerToPeer
+        // 막대를 미는 동안 무선에서 다른 통신보다 먼저 보낸다.
+        p.serviceClass = .interactiveVideo
         return p
     }
 

@@ -303,4 +303,28 @@ import Testing
         client.stop()
         #expect(client.levels.isEmpty)
     }
+
+    /// 무선 왕복이 300ms여도 맥에는 끊기지 않고 계속 닿는다.
+    @Test func slidingStaysSmoothOnSlowNetwork() async {
+        let device = PairedDevice(name: "a")
+        let server = makeServer(devices: [device])
+        let id = button.id
+        var times: [Date] = []
+        server.buttonStates = { ([], [], [id: 0]) }
+        server.slide = { _, _, done in
+            times.append(Date())
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done(nil) }
+        }
+        server.start()
+        let client = makeClient(server, mac: mac(server, device))
+        client.start()
+        #expect(await wait { client.levels[id] == 0 })
+        let end = Date().addingTimeInterval(1)
+        while Date() < end {
+            client.slide(id, to: 1 - end.timeIntervalSinceNow)
+            try? await Task.sleep(for: .milliseconds(8))
+        }
+        #expect(times.count >= 18)
+        client.stop()
+    }
 }

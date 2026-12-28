@@ -165,7 +165,7 @@ struct DeckView: View {
             session.edit(.move(button: $0, page: page.id, target: button.id))
         } content: {
             if button.slider == true {
-                SliderBar(button: button, value: client.levels[button.id], failed: session.failedButton == button.id, editing: editing) {
+                SliderBar(button: button, levels: client.sliders, failed: session.failedButton == button.id, editing: editing) {
                     client.slide(button.id, to: $0)
                 } tap: {
                     if editing { selected = button.id } else { showingSlots = true }
