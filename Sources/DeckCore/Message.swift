@@ -7,12 +7,19 @@ public struct DeckLayout: Codable, Equatable, Sendable {
         public var title: String
         public var symbol: String
         public var iconPNG: Data?
+        public var color: String?
+        public var hold: Bool?
+        /// 누르면 아이폰 안에서 이 페이지(폴더)를 연다.
+        public var opens: UUID?
 
-        public init(id: UUID, title: String, symbol: String, iconPNG: Data?) {
-            self.id = id
-            self.title = title
-            self.symbol = symbol
+        public init(_ button: DeckButton, iconPNG: Data?) {
+            id = button.id
+            title = button.title
+            symbol = button.symbol
             self.iconPNG = iconPNG
+            color = button.color
+            hold = button.hold
+            if case .folder(let page) = button.action { opens = page }
         }
     }
 
@@ -20,12 +27,7 @@ public struct DeckLayout: Codable, Equatable, Sendable {
         public var id: UUID
         public var name: String
         public var buttons: [Button]
-
-        public init(id: UUID, name: String, buttons: [Button]) {
-            self.id = id
-            self.name = name
-            self.buttons = buttons
-        }
+        public var isFolder: Bool?
     }
 
     public var revision: Int
@@ -39,15 +41,14 @@ public struct DeckLayout: Codable, Equatable, Sendable {
     public init(deck: Deck, icon: (DeckButton) -> Data?) {
         revision = deck.revision
         pages = deck.pages.map { page in
-            Page(id: page.id, name: page.name, buttons: page.buttons.map {
-                Button(id: $0.id, title: $0.title, symbol: $0.symbol, iconPNG: icon($0))
-            })
+            Page(id: page.id, name: page.name, buttons: page.buttons.map { Button($0, iconPNG: icon($0)) },
+                 isFolder: page.isFolder)
         }
     }
 }
 
 public enum PressFailure: String, Codable, Error, Sendable {
-    case macLocked, outdatedLayout, unknownButton, appNotFound, failed
+    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, failed
 
     public var text: String {
         switch self {
@@ -55,6 +56,9 @@ public enum PressFailure: String, Codable, Error, Sendable {
         case .outdatedLayout: return "버튼판이 바뀌었어요. 다시 눌러 주세요"
         case .unknownButton: return "없어진 버튼이에요"
         case .appNotFound: return "맥에 이 앱이 없어요"
+        case .fileNotFound: return "맥에서 파일을 찾을 수 없어요"
+        case .needsPermission: return "맥에서 맥편해덱의 손쉬운 사용을 허용해 주세요"
+        case .notConfigured: return "맥에서 이 버튼의 내용을 먼저 정해 주세요"
         case .failed: return "맥에서 실행하지 못했어요"
         }
     }

@@ -2,10 +2,15 @@ import AppKit
 import DeckCore
 
 enum ActionRunner {
-    static func run(_ action: DeckAction, done: @escaping (PressFailure?) -> Void) {
+    typealias Done = (PressFailure?) -> Void
+
+    static func run(_ action: DeckAction, done: @escaping Done) {
         if isScreenLocked { return done(.macLocked) }
+        guard action.isConfigured else { return done(.notConfigured) }
+        if action.needsAccessibility && !AXIsProcessTrusted() { return done(.needsPermission) }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
+
         switch action {
         case .openApp(let bundleID):
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
@@ -14,30 +19,130 @@ enum ActionRunner {
             NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in
                 DispatchQueue.main.async { done(error == nil ? nil : .failed) }
             }
+        case .hideApp(let bundleID):
+            running(bundleID).forEach { $0.hide() }
+            done(nil)
+        case .quitApp(let bundleID):
+            // 저장하지 않은 문서가 있으면 앱이 직접 물어본다(강제 종료하지 않음).
+            running(bundleID).forEach { $0.terminate() }
+            done(nil)
         case .openURL(let url):
             NSWorkspace.shared.open(url, configuration: config) { _, error in
                 DispatchQueue.main.async { done(error == nil ? nil : .failed) }
             }
+        case .openFile(let path):
+            guard FileManager.default.fileExists(atPath: path) else { return done(.fileNotFound) }
+            NSWorkspace.shared.open(URL(fileURLWithPath: path), configuration: config) { _, error in
+                DispatchQueue.main.async { done(error == nil ? nil : .failed) }
+            }
+        case .hotkey(let key):
+            KeySender.post(key.keyCode, flags: CGEventFlags(rawValue: key.flags))
+            done(nil)
+        case .text(let text):
+            KeySender.paste(text)
+            done(nil)
+        case .media(let key):
+            KeySender.post(key)
+            done(nil)
+        case .lockScreen:
+            KeySender.post(12, flags: [.maskControl, .maskCommand]) // ⌃⌘Q
+            done(nil)
+        case .shortcut(let name):
+            Shortcuts.run(name) { done($0 ? nil : .failed) }
+        case .folder:
+            done(nil)
         }
+    }
+
+    private static func running(_ bundleID: String) -> [NSRunningApplication] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
     }
 
     static var isScreenLocked: Bool {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
     }
+}
 
-    /// 버튼에 넣을 앱 아이콘(128px PNG).
-    static func iconPNG(for action: DeckAction) -> Data? {
-        guard case .openApp(let bundleID) = action,
-              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
-              let rep = NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: 128, pixelsHigh: 128, bitsPerSample: 8, samplesPerPixel: 4,
-                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
-        else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSWorkspace.shared.icon(forFile: url.path).draw(in: NSRect(x: 0, y: 0, width: 128, height: 128))
-        return rep.representation(using: .png, properties: [:])
+enum KeySender {
+    static func post(_ key: CGKeyCode, flags: CGEventFlags) {
+        let source = CGEventSource(stateID: .privateState)
+        for down in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else { continue }
+            event.flags = flags
+            event.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// 키보드의 볼륨·재생 키를 누른 것처럼 보낸다.
+    static func post(_ key: MediaKey) {
+        let code: Int
+        switch key {
+        case .volumeUp: code = 0
+        case .volumeDown: code = 1
+        case .mute: code = 7
+        case .playPause: code = 16
+        case .next: code = 17
+        case .previous: code = 18
+        }
+        for state in [0xA, 0xB] {
+            NSEvent.otherEvent(
+                with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state << 8)),
+                timestamp: 0, windowNumber: 0, context: nil, subtype: 8,
+                data1: code << 16 | state << 8, data2: -1)?.cgEvent?.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// 한글 입력 상태에서도 깨지지 않게 클립보드로 붙여넣고, 원래 클립보드를 되돌린다.
+    static func paste(_ text: String) {
+        let board = NSPasteboard.general
+        let saved: [NSPasteboardItem] = (board.pasteboardItems ?? []).map { item in
+            let copy = NSPasteboardItem()
+            for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
+            return copy
+        }
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        // 클립보드 기록 앱들이 저장하지 않도록 하는 관례 표시.
+        item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+        board.clearContents()
+        board.writeObjects([item])
+        let change = board.changeCount
+        post(9, flags: .maskCommand) // ⌘V
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            // 그사이 사용자가 새로 복사했으면 건드리지 않는다.
+            guard board.changeCount == change else { return }
+            board.clearContents()
+            if !saved.isEmpty { board.writeObjects(saved) }
+        }
+    }
+}
+
+/// macOS 단축어 앱.
+enum Shortcuts {
+    static func list(_ done: @escaping ([String]) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+            process.arguments = ["list"]
+            process.standardOutput = pipe
+            process.standardError = FileHandle.nullDevice
+            var names: [String] = []
+            if (try? process.run()) != nil {
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                names = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+            }
+            DispatchQueue.main.async { done(names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }) }
+        }
+    }
+
+    static func run(_ name: String, done: @escaping (Bool) -> Void) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+        process.arguments = ["run", name]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { p in DispatchQueue.main.async { done(p.terminationStatus == 0) } }
+        do { try process.run() } catch { done(false) }
     }
 }

@@ -28,7 +28,12 @@ enum DeckStore {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try encoder.encode(deck).write(to: folder.appendingPathComponent("deck.json"), options: .atomic)
+            let file = folder.appendingPathComponent("deck.json")
+            // 직전 내용을 하나 남겨 둔다.
+            if let old = try? Data(contentsOf: file) {
+                try? old.write(to: folder.appendingPathComponent("deck.previous.json"), options: .atomic)
+            }
+            try encoder.encode(deck).write(to: file, options: .atomic)
         } catch {
             NSLog("버튼판 저장 실패: \(error.localizedDescription)")
         }

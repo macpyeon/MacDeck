@@ -1,0 +1,142 @@
+import AppKit
+import DeckCore
+import UniformTypeIdentifiers
+
+/// 편집 중인 버튼판. 바꾸면 바로 저장하고 아이폰에 보낸다.
+final class DeckModel: ObservableObject {
+    @Published private(set) var deck: Deck
+    @Published var pageID: UUID
+    @Published var selection: UUID?
+    let undo = UndoManager()
+    /// 저장한 뒤 불린다(잇따른 변경은 묶어서 한 번).
+    var onSave: (Deck) -> Void = { _ in }
+    private var saveWork: DispatchWorkItem?
+
+    init(deck: Deck) {
+        self.deck = deck
+        pageID = deck.topPages.first?.id ?? UUID()
+    }
+
+    var page: DeckPage? { deck.page(pageID) }
+    var selected: DeckButton? { selection.flatMap { deck.button($0) } }
+
+    func edit(_ name: String, _ change: (inout Deck) -> Void) {
+        var next = deck
+        change(&next)
+        apply(next, name: name)
+    }
+
+    private func apply(_ next: Deck, name: String) {
+        let old = deck
+        var next = next
+        next.revision = old.revision
+        guard next != old else { return }
+        next.revision += 1
+        undo.registerUndo(withTarget: self) { $0.apply(old, name: name) }
+        undo.setActionName(name)
+        deck = next
+        if deck.page(pageID) == nil { pageID = deck.topPages.first?.id ?? pageID }
+        if let selection, deck.button(selection) == nil { self.selection = nil }
+        saveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.flush() }
+        saveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    /// 미뤄 둔 저장을 지금 한다.
+    func flush() {
+        guard saveWork != nil else { return }
+        saveWork?.cancel()
+        saveWork = nil
+        DeckStore.save(deck)
+        onSave(deck)
+    }
+
+    // MARK: 추가
+
+    func add(_ button: DeckButton, before target: UUID? = nil) {
+        let index = target.flatMap { t in page?.buttons.firstIndex { $0.id == t } }
+        edit("버튼 추가") { $0.insert(button, in: pageID, at: index) }
+        selection = button.id
+    }
+
+    func addFolder(before target: UUID? = nil) {
+        let index = target.flatMap { t in page?.buttons.firstIndex { $0.id == t } }
+        var made: DeckButton?
+        edit("폴더 추가") { made = $0.insertFolder(name: "새 폴더", in: pageID, at: index) }
+        selection = made?.id
+    }
+
+    func addPage() {
+        let page = DeckPage(name: "페이지 \(deck.topPages.count + 1)")
+        edit("페이지 추가") { $0.pages.append(page) }
+        pageID = page.id
+        selection = nil
+    }
+
+    func update(_ id: UUID, _ name: String = "버튼 바꾸기", _ change: (inout DeckButton) -> Void) {
+        guard var button = deck.button(id) else { return }
+        change(&button)
+        edit(name) { $0.update(button) }
+    }
+
+    static func button(forFile url: URL) -> DeckButton {
+        if url.pathExtension == "app", let app = InstalledApp(path: url.path) { return button(for: app) }
+        return DeckButton(title: FileManager.default.displayName(atPath: url.path), symbol: "doc",
+                          action: .openFile(path: url.path))
+    }
+
+    static func button(for app: InstalledApp) -> DeckButton {
+        DeckButton(title: app.name, symbol: "app", action: .openApp(bundleID: app.id))
+    }
+
+    static func button(for url: URL) -> DeckButton {
+        let host = (url.host ?? url.absoluteString)
+        return DeckButton(title: host.hasPrefix("www.") ? String(host.dropFirst(4)) : host, symbol: "globe",
+                          action: .openURL(url))
+    }
+
+    // MARK: 끌어다 놓기
+
+    static let dropTypes: [UTType] = [.fileURL, .url, .plainText]
+    static let dragPrefix = "macpyeondeck-button:"
+
+    /// Finder의 앱·파일, 브라우저의 주소, 다른 자리의 버튼을 받는다.
+    func drop(_ providers: [NSItemProvider], before target: UUID?, page destination: UUID? = nil) -> Bool {
+        let destination = destination ?? pageID
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                load(provider, .fileURL) { [weak self] in self?.dropped(url: $0, before: target, page: destination) }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                load(provider, .url) { [weak self] in self?.dropped(url: $0, before: target, page: destination) }
+            } else {
+                _ = provider.loadObject(ofClass: String.self) { [weak self] text, _ in
+                    DispatchQueue.main.async {
+                        guard let self, let text else { return }
+                        if text.hasPrefix(Self.dragPrefix) {
+                            guard let id = UUID(uuidString: String(text.dropFirst(Self.dragPrefix.count))) else { return }
+                            self.edit("버튼 옮기기") { $0.move(id, to: destination, onto: target) }
+                        } else if let url = WebAddress.url(from: text) {
+                            self.dropped(url: url, before: target, page: destination)
+                        }
+                    }
+                }
+            }
+        }
+        return !providers.isEmpty
+    }
+
+    private func load(_ provider: NSItemProvider, _ type: UTType, _ done: @escaping (URL) -> Void) {
+        provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+            guard let data, let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
+            DispatchQueue.main.async { done(url.isFileURL ? url.standardizedFileURL : url) }
+        }
+    }
+
+    private func dropped(url: URL, before target: UUID?, page: UUID) {
+        let button = url.isFileURL ? Self.button(forFile: url) : Self.button(for: url)
+        let index = target.flatMap { t in deck.page(page)?.buttons.firstIndex { $0.id == t } }
+        edit("버튼 추가") { $0.insert(button, in: page, at: index) }
+        if page == pageID { selection = button.id }
+    }
+}

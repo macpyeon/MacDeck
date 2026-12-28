@@ -9,7 +9,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$(swift build -c "$CONFIG" --show-bin-path)/MacPyeonDeck" "$APP/Contents/MacOS/"
 cp Resources/Info.plist "$APP/Contents/"
-# 같은 인증서로 계속 서명해야 키체인·네트워크 허용이 다시 빌드해도 유지된다. 이 맥의 로컬 개발용 인증서만 쓴다.
-ID=$(security find-certificate -c "${SIGN_NAME:-MacPyeon Local Signing}" -Z 2>/dev/null | awk '/SHA-1 hash:/ {print $3; exit}' || true)
+# Apple 개발용 인증서(Xcode에 로그인하면 생김)로 서명한다. 자체 서명이나 임시 서명은 다시 빌드할 때마다
+# 키체인 암호와 손쉬운 사용 권한을 다시 묻는다. 공개 배포에는 Developer ID를 따로 쓴다.
+ID=${SIGN_ID:-$(security find-identity -v -p codesigning | awk '/Apple Development/{print $2; exit}')}
+[[ -n "$ID" ]] || echo "  (개발용 인증서가 없어 임시 서명해요. 권한을 매번 다시 허용해야 할 수 있어요)"
 codesign --force --sign "${ID:--}" "$APP"
 echo "✓ $APP"

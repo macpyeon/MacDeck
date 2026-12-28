@@ -1,11 +1,14 @@
 import AppKit
 import DeckCore
 import DeckLink
+import ServiceManagement
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
-    private let keychain = KeychainItem<[PairedDevice]>(service: "kr.macpyeon.MacPyeonDeck", account: "devices")
-    private var deck = Deck(pages: [])
+    private let keychain = KeychainItem<[PairedDevice]>(service: "kr.macpyeon.MacPyeonDeck", account: "paired-devices")
+    private var model: DeckModel!
+    private var deck: Deck { model.deck }
+    private var editorWindow: NSWindow?
     private var cachedLayout = DeckLayout(revision: 0, pages: [])
     private var server: DeckServer!
     private var statusItem: NSStatusItem!
@@ -14,8 +17,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var devicesBeforePairing: Set<UUID> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        deck = DeckStore.load()
-        cachedLayout = DeckLayout(deck: deck, icon: { ActionRunner.iconPNG(for: $0.action) })
+        model = DeckModel(deck: DeckStore.load())
+        cachedLayout = DeckLayout(deck: deck, icon: Icons.png)
+        model.onSave = { [unowned self] deck in
+            cachedLayout = DeckLayout(deck: deck, icon: Icons.png)
+            server.broadcastLayout()
+        }
+        NSApp.mainMenu = Self.mainMenu()
 
         server = DeckServer(macID: Self.macID(), devices: keychain.load() ?? [])
         server.saveDevices = { [keychain] in keychain.save($0) }
@@ -105,10 +113,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             menu.addItem(item)
         }
         menu.addItem(.separator())
+        let edit = NSMenuItem(title: "버튼판 편집…", action: #selector(showEditor), keyEquivalent: "")
+        edit.target = self
+        menu.addItem(edit)
         let add = NSMenuItem(title: "아이폰 연결하기…", action: #selector(showPairing), keyEquivalent: "")
         add.target = self
         menu.addItem(add)
         menu.addItem(.separator())
+        let login = NSMenuItem(title: "로그인할 때 실행", action: #selector(toggleLogin), keyEquivalent: "")
+        login.target = self
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(login)
         menu.addItem(withTitle: "맥편해덱 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
@@ -123,6 +138,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn { server.revoke(id) }
     }
+
+    @objc private func toggleLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+            else { try SMAppService.mainApp.register() }
+        } catch {
+            NSApp.activate(ignoringOtherApps: true)
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    /// 메뉴 막대 앱이라 보이지는 않지만, 편집 창에서 복사·붙여넣기·실행 취소 단축키가 되려면 필요하다.
+    private static func mainMenu() -> NSMenu {
+        let main = NSMenu()
+        func add(_ title: String, _ items: [(String, Selector, String)]) {
+            let menu = NSMenu(title: title)
+            items.forEach { menu.addItem(withTitle: $0.0, action: $0.1, keyEquivalent: $0.2) }
+            let item = NSMenuItem()
+            item.submenu = menu
+            main.addItem(item)
+        }
+        add("맥편해덱", [("맥편해덱 종료", #selector(NSApplication.terminate(_:)), "q")])
+        add("편집", [
+            ("실행 취소", #selector(undoEdit), "z"), ("실행 복귀", #selector(redoEdit), "Z"),
+            ("오려두기", #selector(NSText.cut(_:)), "x"), ("복사하기", #selector(NSText.copy(_:)), "c"),
+            ("붙여넣기", #selector(NSText.paste(_:)), "v"), ("전체 선택", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        add("윈도우", [("닫기", #selector(NSWindow.performClose(_:)), "w")])
+        return main
+    }
+
+    // MARK: 편집 창
+
+    @objc private func showEditor() {
+        if editorWindow == nil {
+            let view = EditorView(model: model, test: { button, done in ActionRunner.run(button.action, done: done) })
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "맥편해덱 버튼판"
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.setContentSize(NSSize(width: 960, height: 720))
+            window.center()
+            window.setFrameAutosaveName("editor")
+            editorWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        editorWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// 글자를 입력하는 중이면 그 칸의 입력을, 아니면 버튼판 편집을 되돌린다.
+    private var currentUndo: UndoManager? {
+        if let text = NSApp.keyWindow?.firstResponder as? NSText, let undo = text.undoManager, undo.canUndo || undo.canRedo {
+            return undo
+        }
+        return NSApp.keyWindow === editorWindow ? model.undo : nil
+    }
+
+    @objc private func undoEdit() { if let undo = currentUndo, undo.canUndo { undo.undo() } }
+    @objc private func redoEdit() { if let undo = currentUndo, undo.canRedo { undo.redo() } }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showEditor()
+        return false
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { model.flush() }
 
     // MARK: 연결 창
 
@@ -147,5 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         pairing.step = .code(server.beginPairing(macName: Self.macName).text)
     }
 
-    func windowWillClose(_ notification: Notification) { server.endPairing() }
+    func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === pairingWindow { server.endPairing() }
+    }
 }
