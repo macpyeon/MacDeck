@@ -181,4 +181,91 @@ import Testing
         #expect(saves == 2)
         #expect(!PairedDevice(name: "b").isSubscribed())
     }
+
+    /// QR이 나중에 새도 녹화해 둔 등록 통신을 풀 수 없어야 한다(순방향 비밀성).
+    @Test func connectionUsesForwardSecrecy() async {
+        let a = PairedDevice(name: "a")
+        let server = makeServer(devices: [a])
+        server.start()
+        #expect(await wait { server.port != nil })
+        guard let port = server.port else { return }
+        let connection = NWConnection(
+            to: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!),
+            using: Transport.parameters(keys: [(a.id.uuidString, a.key)]))
+        let channel = Channel(connection)
+        channel.start()
+        #expect(await wait { connection.state == .ready })
+        let tls = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata
+        #expect(tls.map { sec_protocol_metadata_get_negotiated_tls_ciphersuite($0.securityProtocolMetadata).rawValue } == Transport.cipherSuite)
+        channel.close()
+    }
+
+    @Test func expiredCodeIsRefusedEvenIfTimerIsLate() async {
+        let server = makeServer()
+        let code = server.beginPairing(macName: "맥", lifetime: 0.6)
+        #expect(await wait { server.port != nil })
+        guard let port = server.port else { return }
+        let channel = Channel(NWConnection(
+            to: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!),
+            using: Transport.parameters(keys: [(Transport.pairingIdentity, code.secret)])))
+        var nonce: Data?
+        var answer: Message?
+        channel.onMessage = { if case .challenge(_, let n) = $0 { nonce = n } else { answer = $0 } }
+        channel.start()
+        #expect(await wait { nonce != nil })
+        try? await Task.sleep(for: .milliseconds(800))
+        if let nonce { channel.send(.pair(proof: Secret.proof(key: code.secret, nonce: nonce), deviceName: "늦음")) }
+        #expect(await wait { answer == .reject(.pairingExpired) })
+        #expect(server.devices.isEmpty)
+    }
+
+    /// 아이폰이 꺼져 있던 사이 해제되면, 이어지지 않는 이유를 알려 준다.
+    @Test func revokedWhileAwayIsExplained() async {
+        let a = PairedDevice(name: "a"), b = PairedDevice(name: "b")
+        let server = makeServer(devices: [a, b])
+        server.start()
+        server.revoke(a.id)
+        let client = makeClient(server, mac: mac(server, a))
+        client.start()
+        #expect(await wait(15) { client.refused })
+        #expect(client.phase != .connected)
+        client.stop()
+    }
+
+    @Test func activatingAppDoesNotCancelPairing() async {
+        let old = PairedDevice(name: "옛 맥")
+        let server = makeServer()
+        let client = makeClient(server, mac: PairedMac(macID: "old", name: "옛 맥", deviceID: old.id, key: old.key))
+        client.pair(server.beginPairing(macName: "새 맥"), deviceName: "아이폰")
+        for _ in 0..<5 { client.start(); try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(await wait { client.phase == .connected })
+        #expect(client.mac?.name == "새 맥")
+    }
+
+    @Test func strangersAreLimited() async {
+        let a = PairedDevice(name: "a")
+        let server = makeServer(devices: [a])
+        server.start()
+        #expect(await wait { server.port != nil })
+        guard let port = server.port else { return }
+        // TLS도 맺지 않고 자리만 차지하는 연결.
+        let connections = (0..<40).map { _ in
+            NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        }
+        connections.forEach { $0.start(queue: .main) }
+        #expect(await wait { server.strangerCount == DeckServer.maxStrangers })
+        #expect(await !wait(1) { server.strangerCount > DeckServer.maxStrangers })
+        connections.forEach { $0.cancel() }
+        // 자리가 비면 등록된 아이폰은 다시 이어진다.
+        let client = makeClient(server, mac: mac(server, a))
+        client.start()
+        #expect(await wait(12) { client.phase == .connected })
+    }
+
+    @Test func manyIconsStillFitInOneMessage() throws {
+        let buttons = (0..<500).map { DeckButton(title: "\($0)", symbol: "app", action: .openApp(bundleID: "a")) }
+        let layout = DeckLayout(deck: Deck(pages: [DeckPage(name: "p", buttons: buttons)]), icon: { _ in Data(count: 40_000) })
+        #expect(try Wire.encode(.layout(layout)).count < Wire.maxLength)
+        #expect(layout.pages[0].buttons.count == 500 && layout.pages[0].buttons[0].iconPNG != nil)
+    }
 }

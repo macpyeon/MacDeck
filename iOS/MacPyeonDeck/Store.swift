@@ -9,15 +9,23 @@ final class Store: ObservableObject {
 
     /// 구독 중이면 끝나는 때. 아니면 nil.
     @Published private(set) var until: Date?
-    /// 확인이 끝날 때마다 불린다.
+    /// 구독 중이거나 끝난 것이 확인될 때마다 불린다.
     var onUpdate: ((Date?) -> Void)?
     private var updates: Task<Void, Never>?
+    private var daily: Task<Void, Never>?
 
     func start() {
         guard updates == nil else { return refresh() }
         updates = Task { [weak self] in
             for await update in Transaction.updates {
                 if case .verified(let transaction) = update { await transaction.finish() }
+                await self?.check()
+            }
+        }
+        // 화면을 며칠씩 켜 두어도 갱신된 날짜를 맥에 알린다.
+        daily = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(86_400))
                 await self?.check()
             }
         }
@@ -41,6 +49,12 @@ final class Store: ObservableObject {
             latest = max(latest ?? .distantPast, end, Date().addingTimeInterval(86_400))
         }
         until = latest
+        // 구매 기록이 아예 안 보이면 산 적이 없거나 잠시 못 불러온 것이다. 끝났다고 알리지 않고 맥이 아는 날짜에 맡긴다.
+        if latest == nil {
+            var found = false
+            for id in Self.productIDs { if await Transaction.latest(for: id) != nil { found = true } }
+            guard found else { return }
+        }
         onUpdate?(latest)
     }
 }

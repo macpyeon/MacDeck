@@ -48,12 +48,14 @@ final class Session: ObservableObject {
             keychain.delete()
             UserDefaults.standard.set(true, forKey: "installed")
         }
-        let mac = keychain.load()
+        let mac = try? keychain.load()
         let layout = mac == nil ? nil : (try? Data(contentsOf: layoutFile))
             .flatMap { try? JSONDecoder().decode(DeckLayout.self, from: $0) }
         client = DeckClient(mac: mac, layout: layout)
         store.onUpdate = { [client] in client.setSubscription(until: $0) }
-        client.onPaired = { [keychain] in keychain.save($0) }
+        client.onPaired = { [weak self, keychain] in
+            if !keychain.save($0) { self?.show("등록을 저장하지 못했어요. 앱을 다시 켜면 QR을 다시 찍어야 해요", button: nil) }
+        }
         client.onLayout = { [layoutFile] layout in
             try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try? JSONEncoder().encode(layout).write(to: layoutFile, options: .atomic)

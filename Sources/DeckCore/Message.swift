@@ -63,19 +63,28 @@ public struct DeckLayout: Codable, Equatable, Sendable {
         self.pages = pages
     }
 
+    /// 아이콘에 쓸 수 있는 크기. 넘으면 연결이 끊기므로(Wire.maxLength), 뒤쪽 버튼은 기호로 보여 준다.
+    static let iconBudget = Wire.maxLength / 2
+
     public init(deck: Deck, slots: Int? = nil, icon: (DeckButton) -> Data?) {
         self.slots = slots
+        var budget = Self.iconBudget
+        func fitted(_ button: DeckButton) -> Data? {
+            guard let data = icon(button), data.count <= budget else { return nil }
+            budget -= data.count
+            return data
+        }
         let locked = deck.locked(slots: slots)
         revision = deck.revision
         pages = deck.pages.map { page in
-            Page(id: page.id, name: page.name, buttons: page.buttons.map { Button($0, iconPNG: icon($0), locked: locked.contains($0.id)) },
+            Page(id: page.id, name: page.name, buttons: page.buttons.map { Button($0, iconPNG: fitted($0), locked: locked.contains($0.id)) },
                  isFolder: page.isFolder)
         }
     }
 }
 
 public enum PressFailure: String, Codable, Error, Sendable {
-    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, invalidEdit, slotsFull, slotLocked, editingOff, volumeFixed, failed
+    case macLocked, outdatedLayout, unknownButton, appNotFound, fileNotFound, needsPermission, notConfigured, macPyeonOff, macPyeonPermission, macPyeonDisabled, invalidEdit, slotsFull, slotLocked, editingOff, volumeFixed, nothingToUndo, notSaved, failed
 
     public var text: String {
         switch self {
@@ -94,6 +103,8 @@ public enum PressFailure: String, Codable, Error, Sendable {
         case .slotLocked: return "구독하면 쓸 수 있는 칸이에요"
         case .editingOff: return "맥에서 ‘아이폰에서 편집 허용’을 켜 주세요"
         case .volumeFixed: return "이 스피커는 맥에서 소리를 조절할 수 없어요"
+        case .nothingToUndo: return "되돌릴 아이폰 편집이 없어요"
+        case .notSaved: return "맥에 저장하지 못했어요. 맥의 저장 공간을 확인해 주세요"
         case .failed: return "맥에서 실행하지 못했어요"
         }
     }
@@ -134,7 +145,7 @@ public enum Message: Codable, Equatable, Sendable {
 
 /// 길이(4바이트, 빅 엔디언) + JSON.
 public enum Wire {
-    public static let version = 3
+    public static let version = 4
     public static let maxLength = 8 * 1024 * 1024
 
     public static func encode(_ message: Message) throws -> Data {

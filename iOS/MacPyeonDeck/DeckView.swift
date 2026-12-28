@@ -23,7 +23,7 @@ struct DeckView: View {
     @State private var naming: Naming?
     @State private var name = ""
     @State private var deletingFolder: DeckLayout.Button?
-    @State private var deletingPage = false
+    @State private var deletingPage: UUID?
 
     private enum Naming { case newPage, page }
     private var currentPage: DeckLayout.Page? {
@@ -97,9 +97,10 @@ struct DeckView: View {
             Button("취소", role: .cancel) {}
             Button("삭제", role: .destructive) { session.edit(.remove(button: folder.id)) }
         }
-        .alert("이 페이지와 안의 버튼을 모두 삭제할까요?", isPresented: $deletingPage) {
+        .alert("이 페이지와 안의 버튼을 모두 삭제할까요?", isPresented: Binding(
+            get: { deletingPage != nil }, set: { if !$0 { deletingPage = nil } }), presenting: deletingPage) { id in
             Button("취소", role: .cancel) {}
-            Button("삭제", role: .destructive) { if let id = currentPage?.id { session.edit(.removePage(page: id)) } }
+            Button("삭제", role: .destructive) { session.edit(.removePage(page: id)) }
         }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .confirmationDialog("이 맥의 등록을 지울까요?", isPresented: $confirmForget, titleVisibility: .visible) {
@@ -162,7 +163,7 @@ struct DeckView: View {
                 Button("새 페이지", systemImage: "plus.square") { name = ""; naming = .newPage }
                 if openFolder == nil {
                     Button("페이지 이름 바꾸기", systemImage: "pencil") { name = currentPage?.name ?? ""; naming = .page }
-                    Button("이 페이지 삭제", systemImage: "trash", role: .destructive) { deletingPage = true }
+                    Button("이 페이지 삭제", systemImage: "trash", role: .destructive) { deletingPage = currentPage?.id }
                         .disabled(topPages.count < 2)
                 }
             } label: {
@@ -204,6 +205,7 @@ struct DeckView: View {
 
     private var status: String {
         if case .stopped(let reason) = client.phase { return reason }
+        if client.refused { return "맥에서 연결이 해제됐을 수 있어요. 설정에서 QR을 다시 찍어 주세요" }
         return "맥을 찾는 중 · 같은 Wi-Fi인지 확인해 주세요"
     }
 }

@@ -29,9 +29,8 @@ enum Catalog {
         let value = String(id[id.index(after: colon)...])
         switch id[..<colon] {
         case "app":
-            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: value),
-                  let app = InstalledApp(path: url.path) else { return nil }
-            return DeckModel.button(for: app)
+            // 목록에 보여 준 앱만 받는다.
+            return InstalledApp.all().first { $0.id == value }.map(DeckModel.button(for:))
         case "media":
             return MediaKey(rawValue: value).map { DeckButton(title: $0.title, symbol: $0.symbol, action: .media($0)) }
         case "macpyeon":

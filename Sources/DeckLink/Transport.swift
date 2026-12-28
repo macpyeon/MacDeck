@@ -6,6 +6,8 @@ import Security
 enum Transport {
     static let serviceType = "_macpyeondeck._tcp"
     static let pairingIdentity = "pair"
+    /// TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256
+    static let cipherSuite: UInt16 = 0xCCAC
 
     /// 미리 나눈 키(PSK)를 아는 기기끼리만 이어지는 TLS 연결 설정.
     static func parameters(keys: [(identity: String, key: Data)]) -> NWParameters {
@@ -14,8 +16,8 @@ enum Transport {
         for item in keys {
             sec_protocol_options_add_pre_shared_key(sec, dispatchData(item.key), dispatchData(Data(item.identity.utf8)))
         }
-        sec_protocol_options_append_tls_ciphersuite(
-            sec, tls_ciphersuite_t(rawValue: UInt16(TLS_PSK_WITH_AES_128_GCM_SHA256))!)
+        // ECDHE라서 나중에 키나 QR이 새도 그전에 녹화해 둔 통신은 풀 수 없다.
+        sec_protocol_options_append_tls_ciphersuite(sec, tls_ciphersuite_t(rawValue: cipherSuite)!)
         sec_protocol_options_set_min_tls_protocol_version(sec, .TLSv12)
         sec_protocol_options_set_max_tls_protocol_version(sec, .TLSv12)
 
@@ -56,6 +58,8 @@ final class Channel {
                 self.onReady?()
                 self.receive()
             case .failed(let error): self.close(error)
+            // 키가 맞지 않으면 기다려도 소용없다.
+            case .waiting(let error): if case .tls = error { self.close(error) }
             case .cancelled: self.close(nil)
             default: break
             }

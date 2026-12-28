@@ -7,7 +7,7 @@ enum ActionRunner {
     static var onNeedsPermission: () -> Void = {}
 
     static func run(_ action: DeckAction, done: @escaping Done) {
-        if isScreenLocked { return done(.macLocked) }
+        guard isInUse else { return done(.macLocked) }
         guard action.isConfigured else { return done(.notConfigured) }
         if action.needsAccessibility && !AXIsProcessTrusted() {
             onNeedsPermission()
@@ -68,9 +68,11 @@ enum ActionRunner {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
     }
 
-    static var isScreenLocked: Bool {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    /// 이 사용자의 화면이 열려 있는지. 잠겼거나 다른 사용자로 전환했거나 알 수 없으면 false.
+    static var isInUse: Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+              session[kCGSessionOnConsoleKey as String] as? Bool == true else { return false }
+        return session["CGSSessionScreenIsLocked"] as? Bool != true
     }
 }
 
@@ -103,13 +105,21 @@ enum KeySender {
         }
     }
 
+    /// 되돌리기를 기다리는 원래 클립보드. 잇따라 눌러도 처음 내용을 지킨다.
+    private static var original: (items: [NSPasteboardItem], change: Int)?
+
     /// 한글 입력 상태에서도 깨지지 않게 클립보드로 붙여넣고, 원래 클립보드를 되돌린다.
     static func paste(_ text: String) {
         let board = NSPasteboard.general
-        let saved: [NSPasteboardItem] = (board.pasteboardItems ?? []).map { item in
-            let copy = NSPasteboardItem()
-            for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
-            return copy
+        let saved: [NSPasteboardItem]
+        if let original, original.change == board.changeCount {
+            saved = original.items
+        } else {
+            saved = (board.pasteboardItems ?? []).map { item in
+                let copy = NSPasteboardItem()
+                for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
+                return copy
+            }
         }
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
@@ -118,9 +128,12 @@ enum KeySender {
         board.clearContents()
         board.writeObjects([item])
         let change = board.changeCount
+        original = (saved, change)
         post(9, flags: .maskCommand) // ⌘V
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            // 그사이 사용자가 새로 복사했으면 건드리지 않는다.
+            // 다시 눌렀으면 그쪽이 되돌린다. 그사이 사용자가 새로 복사했으면 건드리지 않는다.
+            guard original?.change == change else { return }
+            original = nil
             guard board.changeCount == change else { return }
             board.clearContents()
             if !saved.isEmpty { board.writeObjects(saved) }

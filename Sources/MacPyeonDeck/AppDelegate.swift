@@ -34,11 +34,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         NSApp.mainMenu = Self.mainMenu()
 
-        server = DeckServer(macID: Self.macID(), devices: keychain.load() ?? [])
+        var saved: [PairedDevice]?
+        var readable = true
+        do { saved = try keychain.load() } catch { readable = false }
+        server = DeckServer(macID: Self.macID(), devices: saved ?? [])
         model.isSubscribed = { [unowned self] in server.isSubscribed }
         cachedLayout = DeckLayout(deck: deck, slots: model.slots, icon: Icons.png)
         server.onSubscription = { [unowned self] in subscriptionChanged() }
-        server.saveDevices = { [keychain] in keychain.save($0) }
+        // 읽지 못한 목록을 새 목록으로 덮어쓰지 않는다.
+        server.saveDevices = { [keychain] in readable && keychain.save($0) }
         server.layout = { [unowned self] in cachedLayout }
         server.buttonStates = { [unowned self] in buttonStates() }
         server.perform = { [unowned self] id, done in
@@ -77,7 +81,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         #endif
         ActionRunner.onNeedsPermission = { [unowned self] in showSetup() }
-        if server.devices.isEmpty { showPairing() }
+        model.onSaveFailed = { [unowned self] in saveFailed() }
+        if DeckStore.unreadable { saveFailed() }
+        if !readable {
+            Self.alert("연결된 아이폰 목록을 읽지 못했어요", "맥편해덱을 다시 열고, 키체인 접근을 묻는 창이 뜨면 허용해 주세요.")
+        } else if server.devices.isEmpty { showPairing() }
         else if !UserDefaults.standard.bool(forKey: "setupShown") { showSetup() }
     }
 
@@ -201,9 +209,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         alert.addButton(withTitle: "취소")
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn {
-            server.revoke(id)
+            let saved = server.revoke(id)
             subscriptionChanged()
+            if !saved {
+                Self.alert("연결은 끊었지만 저장하지 못했어요",
+                           "맥편해덱을 다시 열면 이 아이폰이 다시 연결될 수 있어요. 다시 연 뒤 목록에 남아 있으면 한 번 더 해제해 주세요.")
+            }
         }
+    }
+
+    private var warnedSave = false
+    /// 한 번만 알린다. 저장 중에 창이 떠서 아이폰 응답이 늦어지지 않게 다음 차례에 띄운다.
+    private func saveFailed() {
+        guard !warnedSave else { return }
+        warnedSave = true
+        RunLoop.main.perform {
+            Self.alert("버튼판을 저장하지 못했어요", DeckStore.unreadable
+                ? "저장된 버튼판을 읽을 수 없어 기본 버튼판을 보여 줘요. 원래 파일은 그대로 있어요. 지금 바꾸는 내용은 저장되지 않아요."
+                : "저장 공간을 확인해 주세요. 저장되지 않은 편집은 맥편해덱을 끄면 사라져요.")
+        }
+    }
+
+    private static func alert(_ title: String, _ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     /// 구독이 시작되거나 끝나 칸 수가 달라졌으면 새로 보낸다.

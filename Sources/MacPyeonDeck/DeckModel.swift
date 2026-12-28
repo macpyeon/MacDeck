@@ -21,7 +21,9 @@ final class DeckModel: ObservableObject {
     var isSubscribed: () -> Bool = { false }
     /// 저장한 뒤 불린다(잇따른 변경은 묶어서 한 번).
     var onSave: (Deck) -> Void = { _ in }
+    var onSaveFailed: () -> Void = {}
     private var saveWork: DispatchWorkItem?
+    private static let phoneEdit = "아이폰에서 편집"
 
     init(deck: Deck) {
         self.deck = deck
@@ -59,27 +61,30 @@ final class DeckModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
-    /// 미뤄 둔 저장을 지금 한다.
-    func flush() {
-        guard saveWork != nil else { return }
+    /// 미뤄 둔 저장을 지금 한다. 저장하지 못하면 false.
+    @discardableResult
+    func flush() -> Bool {
+        guard saveWork != nil else { return true }
         saveWork?.cancel()
         saveWork = nil
-        DeckStore.save(deck)
+        let saved = DeckStore.save(deck)
         onSave(deck)
+        if !saved { onSaveFailed() }
+        return saved
     }
 
     /// 아이폰에서 온 편집. 바로 저장해 결과를 곧장 돌려보낸다.
     func applyFromPhone(_ edit: DeckEdit) -> PressFailure? {
         if edit == .undo {
-            guard undo.canUndo else { return .invalidEdit }
+            // 맥에서 한 편집(지운 단축키·문구 등)은 맥에서만 되돌린다.
+            guard undo.canUndo, undo.undoActionName == Self.phoneEdit else { return .nothingToUndo }
             undo.undo()
         } else {
             var next = deck
             if let failure = next.apply(edit, slots: slots ?? .max, resolve: Catalog.button) { return failure }
-            apply(next, name: "아이폰에서 편집")
+            apply(next, name: Self.phoneEdit)
         }
-        flush()
-        return nil
+        return flush() ? nil : .notSaved
     }
 
     // MARK: 추가

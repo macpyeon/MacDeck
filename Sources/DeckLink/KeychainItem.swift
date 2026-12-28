@@ -15,11 +15,16 @@ public struct KeychainItem<Value: Codable> {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
     }
 
-    public func load() -> Value? {
+    public struct ReadError: Error { public let status: OSStatus }
+
+    /// 저장된 것이 없으면 nil. 있는데 읽지 못하면(접근 거부 등) 오류를 던져, 빈 것으로 보고 덮어쓰지 않게 한다.
+    public func load() throws -> Value? {
         var q = query
         q[kSecReturnData] = true
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = out as? Data else { throw ReadError(status: status) }
         return try? JSONDecoder().decode(Value.self, from: data)
     }
 

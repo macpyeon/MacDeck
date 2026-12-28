@@ -8,9 +8,16 @@ enum DeckStore {
             .appendingPathComponent("MacPyeonDeck", isDirectory: true)
     }
 
+    /// 파일이 있는데 읽지 못했다. 덮어쓰지 않게 이번 실행에서는 저장하지 않는다.
+    private(set) static var unreadable = false
+
     static func load() -> Deck {
         let file = folder.appendingPathComponent("deck.json")
-        if let data = try? Data(contentsOf: file) {
+        if FileManager.default.fileExists(atPath: file.path) {
+            guard let data = try? Data(contentsOf: file) else {
+                unreadable = true
+                return starter()
+            }
             if let deck = try? JSONDecoder().decode(Deck.self, from: data), deck.format == Deck.currentFormat {
                 return deck
             }
@@ -23,7 +30,9 @@ enum DeckStore {
         return deck
     }
 
-    static func save(_ deck: Deck) {
+    @discardableResult
+    static func save(_ deck: Deck) -> Bool {
+        guard !unreadable else { return false }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
@@ -34,8 +43,10 @@ enum DeckStore {
                 try? old.write(to: folder.appendingPathComponent("deck.previous.json"), options: .atomic)
             }
             try encoder.encode(deck).write(to: file, options: .atomic)
+            return true
         } catch {
             NSLog("버튼판 저장 실패: \(error.localizedDescription)")
+            return false
         }
     }
 

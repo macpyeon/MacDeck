@@ -36,6 +36,9 @@ public final class DeckServer {
     private var listener: NWListener?
     private var restarting = false
     private var pairingTimer: Timer?
+    private var pairingEnds = Date.distantPast
+    /// 신원을 밝히지 않은 연결을 이만큼만 받는다.
+    static let maxStrangers = 16
 
     public init(macID: String, devices: [PairedDevice]) {
         self.macID = macID
@@ -43,6 +46,8 @@ public final class DeckServer {
     }
 
     public var connectedDevices: Set<UUID> { Set(clients.values.compactMap(\.deviceID)) }
+
+    var strangerCount: Int { clients.values.filter { $0.deviceID == nil }.count }
 
     public func start() { restartListener() }
 
@@ -54,9 +59,11 @@ public final class DeckServer {
         let code = PairingCode(macID: macID, macName: macName)
         pairingCode = code
         pairingTimer?.invalidate()
-        pairingTimer = Timer.scheduledTimer(withTimeInterval: lifetime, repeats: false) { [weak self] _ in
-            self?.endPairing()
-        }
+        pairingEnds = Date().addingTimeInterval(lifetime)
+        // 메뉴나 파일 고르기 창이 떠 있어도 제때 끝나게 한다.
+        let timer = Timer(timeInterval: lifetime, repeats: false) { [weak self] _ in self?.endPairing() }
+        RunLoop.main.add(timer, forMode: .common)
+        pairingTimer = timer
         restartListener()
         return code
     }
@@ -70,10 +77,12 @@ public final class DeckServer {
         onChange?()
     }
 
-    public func revoke(_ id: UUID) {
+    /// 저장에 실패하면 false. 지금은 끊기지만 앱을 다시 켜면 되살아날 수 있다.
+    @discardableResult
+    public func revoke(_ id: UUID) -> Bool {
         let remaining = devices.filter { $0.id != id }
         devices = remaining
-        _ = saveDevices?(remaining)
+        let saved = saveDevices?(remaining) ?? true
         recent[id] = nil
         for client in clients.values where client.deviceID == id {
             client.deviceID = nil
@@ -81,6 +90,7 @@ public final class DeckServer {
         }
         restartListener()
         onChange?()
+        return saved
     }
 
     // MARK: 알림
@@ -147,6 +157,7 @@ public final class DeckServer {
     }
 
     private func accept(_ connection: NWConnection) {
+        guard strangerCount < Self.maxStrangers else { return connection.cancel() }
         let channel = Channel(connection)
         let client = Client(channel)
         let key = ObjectIdentifier(channel)
@@ -165,7 +176,7 @@ public final class DeckServer {
         }
         channel.start()
         // 신원을 밝히지 않는 연결은 끊는다.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak client] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak client] in
             if let client, client.deviceID == nil { client.channel.close() }
         }
     }
@@ -173,7 +184,7 @@ public final class DeckServer {
     private func handle(_ message: Message, from client: Client) {
         switch message {
         case .pair(let proof, let name) where client.deviceID == nil:
-            guard let code = pairingCode, Secret.verify(proof, key: code.secret, nonce: client.nonce) else {
+            guard let code = pairingCode, Date() < pairingEnds, Secret.verify(proof, key: code.secret, nonce: client.nonce) else {
                 return client.channel.send(.reject(.pairingExpired), thenClose: true)
             }
             let device = PairedDevice(name: String(name.prefix(60)))

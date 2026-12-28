@@ -17,6 +17,11 @@ public final class DeckClient: ObservableObject {
     @Published public private(set) var active: Set<UUID> = []
     @Published public private(set) var unavailable: Set<UUID> = []
 
+    /// 맥이 이 아이폰의 키를 거듭 거절한다. 꺼져 있던 사이 해제됐을 수 있다.
+    @Published public private(set) var refused = false
+    private var refusals = 0
+    private var failures = 0
+
     /// 추가할 수 있는 항목. 요청하기 전에는 nil.
     @Published public private(set) var catalog: [CatalogItem]?
 
@@ -63,7 +68,9 @@ public final class DeckClient: ObservableObject {
 
     /// 등록된 맥에 잇는다. 이미 이어져 있으면 그대로 둔다.
     public func start() {
+        if case .pairing = mode { return } // 새 맥을 등록하는 중이면 옛 맥으로 돌아가지 않는다.
         guard let mac, channel == nil else { return }
+        failures = 0
         mode = .known(mac)
         connect()
     }
@@ -78,6 +85,8 @@ public final class DeckClient: ObservableObject {
 
     public func forget() {
         stop()
+        refusals = 0
+        refused = false
         mac = nil
         layout = nil
     }
@@ -156,8 +165,11 @@ public final class DeckClient: ObservableObject {
         let channel = Channel(NWConnection(to: endpoint, using: Transport.parameters(keys: [key])))
         self.channel = channel
         channel.onMessage = { [weak self] in self?.handle($0) }
-        channel.onClose = { [weak self] _ in
+        channel.onClose = { [weak self] error in
             guard let self, self.attempt == current else { return }
+            self.failures += 1
+            if case .tls? = error as? NWError { self.refusals += 1 }
+            self.refused = self.refusals >= 3
             self.dropChannel()
             self.phase = .connecting
             self.retry(after: current)
@@ -170,7 +182,10 @@ public final class DeckClient: ObservableObject {
     }
 
     private func retry(after current: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+        // 등록은 시간이 정해져 있어 빨리, 나머지는 배터리를 아끼려 점점 천천히 다시 한다.
+        var delay = 0.7
+        if case .known = mode { delay = min(10, 0.7 * pow(2, Double(min(max(failures - 1, 0), 5)))) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.attempt == current else { return }
             self.connect()
         }
@@ -199,6 +214,9 @@ public final class DeckClient: ObservableObject {
             self.layout = layout
             let isNew = phase != .connected
             phase = .connected
+            failures = 0
+            refusals = 0
+            refused = false
             if isNew, let subscription { channel?.send(subscription) }
             onLayout?(layout)
         case .state(let active, let unavailable):
